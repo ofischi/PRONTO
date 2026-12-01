@@ -1112,24 +1112,100 @@ function idbOpen() {
   });
 }
 function idbTx(store, fn) { return idbOpen().then(d => new Promise((ok, no) => { const tx = d.transaction(store, 'readwrite'); fn(tx.objectStore(store)); tx.oncomplete = ok; tx.onerror = () => no(tx.error); })); }
+function idbGet(store, k) { return idbOpen().then(d => new Promise((ok, no) => { const q = d.transaction(store).objectStore(store).get(k); q.onsuccess = () => ok(q.result); q.onerror = () => no(q.error); })); }
 function idbAll(store) { return idbOpen().then(d => new Promise((ok, no) => { const q = d.transaction(store).objectStore(store).getAll(); q.onsuccess = () => ok(q.result || []); q.onerror = () => no(q.error); })); }
 const mem = t => MEM[t] || (MEM[t] = new Map());
+/* Üç yönlü birleştirme: b = değişiklikten önceki hal, s = sunucudaki güncel hal, m = bu cihazın hali.
+   Yalnız bir tarafın değiştirdiği alan alınır; iki taraf aynı alanı farklı değiştirdiyse sunucudaki kalır, alan "cak"a yazılır.
+   Satır listeleri (uid / id taşıyan) satır satır birleştirilir: iki kişi farklı satırları değiştirdiyse ikisi de korunur. */
+const birEs = (a, b) => a === b || JSON.stringify(a) === JSON.stringify(b);
+const birObj = v => !!v && typeof v === 'object' && !Array.isArray(v);
+const birAnah = x => birObj(x) ? (x.uid ?? x.id) : undefined;
+const birListe = (...l) => l.every(a => a === undefined || (Array.isArray(a) && a.every(x => birAnah(x) != null) && new Set(a.map(birAnah)).size === a.length));
+function birlestir(b, s, m, yol, cak) {
+  if (birEs(s, m)) return s;
+  if (b !== undefined) { if (birEs(m, b)) return s; if (birEs(s, b)) return m; }
+  else { if (s === undefined) return m; if (m === undefined) return s; }
+  if (birObj(s) && birObj(m)) {
+    const bb = birObj(b) ? b : undefined, o = {};
+    for (const k of new Set([...Object.keys(s), ...Object.keys(m)])) { const v = birlestir(bb?.[k], s[k], m[k], yol ? yol + '.' + k : k, cak); if (v !== undefined) o[k] = v; }
+    return o;
+  }
+  if (Array.isArray(s) && Array.isArray(m) && birListe(b, s, m)) {
+    const bm = new Map((Array.isArray(b) ? b : []).map(x => [birAnah(x), x])), sm = new Map(s.map(x => [birAnah(x), x])), mm = new Map(m.map(x => [birAnah(x), x])), out = [];
+    for (const x of s) { const k = birAnah(x), bx = bm.get(k);
+      if (mm.has(k)) out.push(birlestir(bx, x, mm.get(k), yol + '[' + k + ']', cak));
+      else if (!bm.has(k)) out.push(x);                                  // sunucuda eklenmiş
+      else if (!birEs(x, bx)) { out.push(x); cak.push(yol + '[' + k + ']'); }   // bu cihaz sildi, sunucuda değişti: kalır
+    }
+    m.forEach((x, i) => { const k = birAnah(x); if (sm.has(k) || bm.has(k)) return;   // bu cihazda eklenmiş: yerinde
+      const onceki = i > 0 ? out.findIndex(y => birAnah(y) === birAnah(m[i - 1])) : -1; out.splice(onceki + 1, 0, x); });
+    for (const [k, bx] of bm) if (!sm.has(k) && mm.has(k) && !birEs(mm.get(k), bx)) { out.push(mm.get(k)); cak.push(yol + '[' + k + ']'); }   // sunucuda silindi, bu cihazda değişti: kalır
+    return out;
+  }
+  cak.push(yol || '(tamamı)'); return s;
+}
 const kOf = (t, id) => t + '|' + id;
 
 const Sync = {
   outbox: new Map(), last: Local.get('last_sync', null), lastDeltaAt: 0, busy: false, retry: null, online: navigator.onLine,
+  /* Sürüm denetimi: her satırın sunucudaki son sürümü (updated_at) bilinir; değişiklik bu sürümün üzerine gönderilir.
+     Araya başka bir değişiklik girmişse sunucu reddeder (409) ve iki değişiklik birleştirilir (cakisma). */
+  at: new Map(), surumYok: false,
   async init() {
-    for (const r of await idbAll('rows')) mem(r.tbl).set(r.id, r.data);
+    for (const r of await idbAll('rows')) { mem(r.tbl).set(r.id, r.data); if (r.at) this.at.set(r.k, r.at); }
     for (const o of await idbAll('outbox')) { this.outbox.set(o.k, o); o.deleted ? mem(o.tbl).delete(o.id) : mem(o.tbl).set(o.id, o.data); }
   },
   drop(o) { this.outbox.delete(o.k); idbTx('outbox', s => s.delete(o.k)).catch(() => {}); },
   put(tbl, id, data) { mem(tbl).set(id, data); this.queue({ k: kOf(tbl, id), tbl, id, data, deleted: false }); },
   del(tbl, id) { mem(tbl).delete(id); this.queue({ k: kOf(tbl, id), tbl, id, data: null, deleted: true }); },
   queue(o) {
-    o.v = uid(); this.outbox.set(o.k, o);
+    const prev = this.outbox.get(o.k);
+    o.v = uid();
+    if (prev) { o.base = prev.base; o.bdata = prev.bdata; o.bvar = prev.bvar; }
+    else { o.base = this.at.get(o.k) || this.last || null; o.bvar = false; this.taban(o.k); }
+    this.outbox.set(o.k, o);
     idbTx('outbox', s => s.put(o)).catch(() => {});
-    idbTx('rows', s => o.deleted ? s.delete(o.k) : s.put({ k: o.k, tbl: o.tbl, id: o.id, data: o.data })).catch(() => {});
+    idbTx('rows', s => o.deleted ? s.delete(o.k) : s.put({ k: o.k, tbl: o.tbl, id: o.id, data: o.data, at: this.at.get(o.k) })).catch(() => {});
     clearTimeout(this.ft); this.ft = setTimeout(() => this.flush(), 350); setSync();
+  },
+  /* Değişiklikten önceki hal (cihaz önbelleğindeki kopya): yalnız çakışmada birleştirmek için saklanır.
+     Okuma, aynı satırın yeni haliyle üzerine yazılmasından önce sıraya girer. */
+  taban(k) {
+    if (k.startsWith('photo|')) return;
+    idbGet('rows', k).then(r => { const cur = this.outbox.get(k); if (!cur || cur.bvar) return; cur.bdata = r ? r.data : undefined; cur.bvar = true; idbTx('outbox', s => s.put(cur)).catch(() => {}); }).catch(() => {});
+  },
+  /* Sunucu reddetti (409): güncel hali al, birleştir, yeniden sıraya koy. Aynı alanı iki taraf değiştirdiyse sunucudaki kalır,
+     bu cihazın hali silinmez: çakışma arşivine yazılır (pronto_cakisma). */
+  async cakisma(o) {
+    const m = this.outbox.get(o.k); if (!m) return;
+    const r = (await api(`pt_rows?select=tbl,id,data,deleted,updated_at&tbl=eq.${encodeURIComponent(o.tbl)}&id=eq.${encodeURIComponent(o.id)}`))?.[0];
+    const yaz = (d, base) => {
+      const n = { k: m.k, tbl: m.tbl, id: m.id, data: d, deleted: d == null, v: uid(), base, bdata: r && !r.deleted ? r.data : undefined, bvar: true };
+      d == null ? mem(m.tbl).delete(m.id) : mem(m.tbl).set(m.id, d);
+      this.outbox.set(m.k, n); idbTx('outbox', s => s.put(n)).catch(() => {});
+      idbTx('rows', s => d == null ? s.delete(m.k) : s.put({ k: m.k, tbl: m.tbl, id: m.id, data: d, at: base })).catch(() => {});
+    };
+    if (!r) return yaz(m.data, null);                       // sunucuda yok: yeni kayıt olarak gider
+    this.at.set(m.k, r.updated_at);
+    const ad = m.tbl === 'teklifler' ? `Sipariş ${(m.data || r.data)?.no || ''}` : m.tbl === 'cariler' ? `Cari ${(m.data || r.data)?.unvan || ''}` : m.tbl === 'meta' ? 'Ayarlar' : 'Bir kayıt';
+    if (m.tbl === 'photo') yaz(m.data, r.updated_at);       // fotoğraf: son seçilen geçerli
+    else if (m.deleted) { if (!r.deleted && r.data) await this.arsiv(m.tbl, m.id, r.data, 'silinmeden önceki hal'); yaz(null, r.updated_at); }
+    else if (r.deleted) {                                    // başka yerde silinmiş: silme geçerli, bu cihazın hali arşive
+      await this.arsiv(m.tbl, m.id, m.data, 'silinmiş kayda yapılan değişiklik');
+      this.drop(m); mem(m.tbl).delete(m.id); idbTx('rows', s => s.delete(m.k)).catch(() => {});
+      toast(`${ad}: siz değiştirirken başka bir yerde silinmiş. Sizin haliniz arşive alındı.`, 'err', 8000);
+    } else {
+      const cak = [], d = birlestir(m.bvar ? m.bdata : undefined, r.data, m.data, '', cak);
+      if (cak.length) { await this.arsiv(m.tbl, m.id, m.data, cak.slice(0, 20).join(', ')); toast(`${ad}: aynı bilgi başka bir yerde de değiştirilmiş; oradaki hal korundu, sizin haliniz arşive alındı.`, 'err', 8000); }
+      if (birEs(d, r.data)) { this.drop(m); mem(m.tbl).set(m.id, r.data); idbTx('rows', s => s.put({ k: m.k, tbl: m.tbl, id: m.id, data: r.data, at: r.updated_at })).catch(() => {}); }
+      else yaz(d, r.updated_at);
+    }
+    tableRegistry.get(m.tbl)?.invalidate(); remoteChanged();
+  },
+  async arsiv(tbl, id, veri, alanlar) {
+    try { await api('rpc/pronto_cakisma_ekle', { method: 'POST', body: { p_tbl: tbl, p_id: String(id), p_veri: veri, p_alanlar: String(alanlar || '').slice(0, 1000) } }); }
+    catch (e) { console.warn('Çakışma arşivi yazılamadı', e); }
   },
   /* Yalnızca değişen satırlar gönderilir */
   async flush() {
@@ -1139,22 +1215,34 @@ const Sync = {
       while (this.outbox.size) {
         let batch = [...this.outbox.values()].slice(0, 100), res;
         const send = b => api('pt_rows?on_conflict=tbl,id&select=tbl,id,updated_at', { method: 'POST', prefer: 'resolution=merge-duplicates,return=representation',
-          body: b.map(o => ({ tbl: o.tbl, id: o.id, data: o.deleted ? null : o.data, deleted: o.deleted })) });
+          body: b.map(o => ({ tbl: o.tbl, id: o.id, data: o.deleted ? null : o.data, deleted: o.deleted, ...(this.surumYok ? {} : { base_at: o.base || null }) })) });
         try { res = await send(batch); }
         catch (e) {
-          if (e.status !== 400) throw e;
-          /* Sunucu doğrulaması bir kaydı reddetti: tek tek gönder, geçersiz olanı at (sonsuz tekrar yok) */
+          /* sürüm denetimi sunucuda kurulu değilse (pronto-cakisma.sql) eski yöntemle gönder */
+          if (e.status === 400 && !this.surumYok && /base_at/.test(e.message || '')) { this.surumYok = true; continue; }
+          if (e.status !== 400 && e.status !== 409) throw e;
+          /* Sunucu bir kaydı reddetti: tek tek gönder; geçersiz olanı at (sonsuz tekrar yok), çakışanı birleştir */
           res = [];
           for (const o of batch) {
             try { res.push(...await send([o])); }
-            catch (e2) { if (e2.status !== 400) throw e2; this.drop(o); toast('Geçersiz bir kayıt sunucu tarafından reddedildi: ' + e2.message, 'err'); }
+            catch (e2) {
+              if (e2.status === 409) { o.cak = true; await this.cakisma(o); continue; }
+              if (e2.status !== 400) throw e2; this.drop(o); toast('Geçersiz bir kayıt sunucu tarafından reddedildi: ' + e2.message, 'err');
+            }
           }
-          batch = batch.filter(o => this.outbox.has(o.k));
+          batch = batch.filter(o => !o.cak && this.outbox.has(o.k));
         }
         const at = new Map((res || []).map(r => [kOf(r.tbl, r.id), r.updated_at]));
         const sent = [];
         for (const o of batch) {
-          if (this.outbox.get(o.k)?.v === o.v) { this.outbox.delete(o.k); idbTx('outbox', s => s.delete(o.k)).catch(() => {}); }
+          const yeniAt = at.get(o.k), cur = this.outbox.get(o.k);
+          if (yeniAt) this.at.set(o.k, yeniAt);
+          if (cur?.v === o.v) {
+            this.outbox.delete(o.k); idbTx('outbox', s => s.delete(o.k)).catch(() => {});
+            if (!o.deleted && yeniAt) idbTx('rows', s => s.put({ k: o.k, tbl: o.tbl, id: o.id, data: mem(o.tbl).get(o.id) ?? o.data, at: yeniAt })).catch(() => {});
+          } else if (cur && yeniAt) {   // gönderilirken yeni değişiklik yapıldı: onun tabanı artık gönderilen hal
+            cur.base = yeniAt; cur.bdata = o.deleted ? undefined : deep(o.data); cur.bvar = true; idbTx('outbox', s => s.put(cur)).catch(() => {});
+          }
           sent.push({ tbl: o.tbl, id: o.id, data: o.deleted ? null : o.data, deleted: o.deleted, updated_at: at.get(o.k) });
         }
         RT.broadcast(sent); this.bump(sent);
@@ -1196,15 +1284,19 @@ const Sync = {
     return changed;
   },
   applyRows(rows) {
-    const puts = [], dels = [];
+    const puts = [], dels = [], atPuts = [];
     for (const r of rows) {
-      const k = kOf(r.tbl, r.id), m = mem(r.tbl);
+      const k = kOf(r.tbl, r.id), m = mem(r.tbl), yeniAt = !!r.updated_at && r.updated_at !== this.at.get(k);
+      if (r.updated_at) this.at.set(k, r.updated_at);
       if (this.outbox.has(k)) continue; /* bu cihazda gönderilmemiş daha yeni değişiklik var */
       if (r.deleted) { if (!m.has(r.id)) continue; m.delete(r.id); dels.push(k); }
-      else { if (m.has(r.id) && JSON.stringify(m.get(r.id)) === JSON.stringify(r.data)) continue; m.set(r.id, r.data); puts.push({ k, tbl: r.tbl, id: r.id, data: r.data }); }
+      else {
+        if (m.has(r.id) && JSON.stringify(m.get(r.id)) === JSON.stringify(r.data)) { if (yeniAt) atPuts.push({ k, tbl: r.tbl, id: r.id, data: r.data, at: r.updated_at }); continue; }
+        m.set(r.id, r.data); puts.push({ k, tbl: r.tbl, id: r.id, data: r.data, at: r.updated_at });
+      }
       tableRegistry.get(r.tbl)?.invalidate();
     }
-    if (puts.length || dels.length) idbTx('rows', s => { puts.forEach(p => s.put(p)); dels.forEach(k => s.delete(k)); }).catch(() => {});
+    if (puts.length || dels.length || atPuts.length) idbTx('rows', s => { puts.concat(atPuts).forEach(p => s.put(p)); dels.forEach(k => s.delete(k)); }).catch(() => {});
     return puts.length + dels.length > 0;
   },
   applyRemote(rows) {
@@ -1321,8 +1413,15 @@ const DEF = { doviz:'TRY', kdv:10, firma:{ ad:'PRONTO Mobilya', tel:'', adres:'�
   pdf:{ lang:'tr', size:'A4', orient:'portrait', foto:'m', logoPos:'left', logoSize:'m' } };
 const merge = (a, b) => { const o = deep(a); for (const k in b) o[k] = (b[k] && typeof b[k] === 'object' && !Array.isArray(b[k]) && o[k] && typeof o[k] === 'object') ? merge(o[k], b[k]) : b[k]; return o; };
 let S = merge(DEF, {});
-function loadSettings() { const th = Local.get('theme', 'light'); S = merge(DEF, mem('meta').get('settings') || {}); S.theme = th === 'dark' ? 'dark' : 'light'; }
-const saveS = () => { const s = deep(S); delete s.theme; Sync.put('meta', 'settings', s); return true; };
+let S_taban = {};   // ayarların ekrana yüklendiği andaki ortak hali
+function loadSettings() { const th = Local.get('theme', 'light'), g = mem('meta').get('settings') || {}; S_taban = deep(g); S = merge(DEF, g); S.theme = th === 'dark' ? 'dark' : 'light'; }
+/* Ayarlar penceresi açıkken başka bir yerde değişen ayar ezilmesin: yalnız bu ekranda değişen alanlar yazılır */
+const saveS = () => {
+  let s = deep(S); delete s.theme;
+  const cur = mem('meta').get('settings') || {};
+  if (!birEs(cur, S_taban)) { s = birlestir(S_taban, deep(cur), s, '', []); const th = S.theme; S = merge(DEF, s); S.theme = th; }
+  S_taban = deep(s); Sync.put('meta', 'settings', s); return true;
+};
 
 /* ---------- BANKA HESAPLARI ----------
    Hesaplar yalnız Ayarlar'da eklenir (S.bankalar, ortak ayar satırında — ek sunucu isteği yok).

@@ -901,6 +901,7 @@ const IP = {
 };
 IP.copy = '<rect x="9" y="9" width="12" height="12" rx="2"/><path d="M5 15V5a2 2 0 0 1 2-2h10"/>';
 IP.wa = '<path d="M3 21l1.6-4.6A8.5 8.5 0 1 1 8 20z"/><path d="M9.2 9.3c.4 2.6 2.6 4.8 5.2 5.2l1.1-1.1 1.9.9-.5 1.4c-4 .3-8-3.7-7.7-7.7l1.4-.5.9 1.9z" stroke-width="1.3"/>';
+IP.kapi = '<path d="M3 21h18"/><path d="M6 21V4.5A1.5 1.5 0 0 1 7.5 3h9A1.5 1.5 0 0 1 18 4.5V21"/><circle cx="14.5" cy="12.5" r="1"/>';   /* Ziyaretler */
 IP.pf = '<path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"/><path d="M14 3v5h5"/><path d="M9 13h6M9 17h3" stroke-dasharray="2 2"/>';
 const I = (n, cls = '') => raw(`<svg class="i ${cls}" viewBox="0 0 24 24" aria-hidden="true">${IP[n] || ''}</svg>`);
 
@@ -1418,7 +1419,7 @@ function Table(name) {
   };
   tableRegistry.set(name, t); return t;
 }
-const DB = { cari: Table('cariler'), personel: Table('personeller'), urun: Table('urunler'), teklif: Table('teklifler'), odeme: Table('odemeler'), yontem: Table('odeme_yontemleri') };
+const DB = { cari: Table('cariler'), personel: Table('personeller'), urun: Table('urunler'), teklif: Table('teklifler'), odeme: Table('odemeler'), yontem: Table('odeme_yontemleri'), ziyaret: Table('ziyaretler') };
 
 /* Fotoğraflar ayrı satır: yalnızca değişince bir kez iner, sonra cihazda kalır */
 const photoGet = k => mem('photo').get(k)?.v || '';
@@ -5051,8 +5052,6 @@ setPdf = function (b) {
    aynı anda düzenlemede çakışma koruması geçerlidir. Sipariş Takibi bu kayıtları görmez. Ek sunucu isteği yoktur.
    Ziyaretçi Müşteriler listesine yalnız "Teklife dönüştür" ile eklenir. Silinen ziyaret çöp işaretiyle saklanır (veri silinmez).
    ===================================================================== */
-DB.ziyaret = Table('ziyaretler');
-IP.kapi = '<path d="M3 21h18"/><path d="M6 21V4.5A1.5 1.5 0 0 1 7.5 3h9A1.5 1.5 0 0 1 18 4.5V21"/><circle cx="14.5" cy="12.5" r="1"/>';
 const ZY_KAYNAK = ['Instagram', 'Google', 'Tavsiye', 'Yoldan geçen', 'Eski müşteri', 'Diğer'];
 const ZY_NEDEN = ['Fiyat', 'Ürün yok', 'Teslim süresi', 'Başka yerden aldı', 'Vazgeçti', 'Diğer'];
 const ZY_DURUM = { dusunuyor: 'Düşünüyor', teklif: 'Teklif hazırlanıyor', siparis: 'Siparişe döndü', kayip: 'Kaybedildi' };

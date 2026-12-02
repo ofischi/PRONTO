@@ -1700,7 +1700,7 @@ function applyTheme() {
 }
 
 /* ---------- kabuk ---------- */
-const NAV = [['teklifler','Siparişler','doc'],['proformalar','Proformalar','pf'],['musteriler','Müşteriler','users'],['personeller','Personeller','user'],['urunler','Ürünler','box'],['raporlar','Raporlar','chart']];
+const NAV = [['teklifler','Siparişler','doc'],['proformalar','Proformalar','pf'],['ziyaretler','Ziyaretler','kapi'],['musteriler','Müşteriler','users'],['personeller','Personeller','user'],['urunler','Ürünler','box'],['raporlar','Raporlar','chart']];
 function renderShell() {
   mount(app, html`<aside class="side" id="side" aria-label="Ana menü">
     <div class="side-top"><div class="brand" id="brand">${brandInner()}</div></div>
@@ -1722,6 +1722,7 @@ function renderShell() {
       <div class="cb-head"><div class="cb-logo" id="cbLogo" title="Ayarlar için 2 saniye basılı tutun">${brandInner()}</div><div class="sync" id="sync2"></div></div>
       <div class="cb-grid">
         <button class="cb-tile" data-act="cbGit" data-v="proformalar">${I('pf')}<span>Proformalar</span><b class="pf-say" hidden></b></button>
+        <button class="cb-tile" data-act="cbGit" data-v="ziyaretler">${I('kapi')}<span>Ziyaretler</span><b class="zy-say" hidden></b></button>
         <button class="cb-tile" data-act="cbGit" data-v="raporlar">${I('chart')}<span>Raporlar</span></button>
         <button class="cb-tile" data-act="cbGit" data-v="personeller">${I('user')}<span>Personeller</span></button>
         <button class="cb-tile" data-act="toggleTheme">${I('moon')}<span>Karanlık Mod</span><span class="tgl ${S.theme === 'dark' ? 'on' : ''}"></span></button>
@@ -1733,11 +1734,11 @@ function brandInner() { const s = logoSrc(); return html`${s ? html`<img src="${
 function refreshBrand() { const br = $('#brand'); if (br) mount(br, brandInner()); const cl = $('#cbLogo'); if (cl) mount(cl, brandInner()); }
 function markNav() {
   $$('#nav .nav-item').forEach(b => b.classList.toggle('active', navOf(state.view) === b.dataset.v));
-  const n = state.view === 'ayarlar' ? 'ayarlar' : navOf(state.view), daha = ['raporlar', 'personeller', 'ayarlar', 'proformalar'].includes(n) || !$('#cbOv')?.classList.contains('hidden');
+  const n = state.view === 'ayarlar' ? 'ayarlar' : navOf(state.view), daha = ['raporlar', 'personeller', 'ayarlar', 'proformalar', 'ziyaretler'].includes(n) || !$('#cbOv')?.classList.contains('hidden');
   $$('#cb .cb-it').forEach(b => b.classList.toggle('on', b.dataset.v === 'daha' ? daha : n === b.dataset.v));
   $$('#cbOv .cb-tile[data-v]').forEach(b => b.classList.toggle('on', n === b.dataset.v));
 }
-const navOf = v => ({ teklifler:'teklifler', teklifForm:'teklifler', teklifDetay:'teklifler', proformalar:'proformalar', musteriler:'musteriler', musteriDetay:'musteriler', personeller:'personeller', personelDetay:'personeller', urunler:'urunler', raporlar:'raporlar' }[v] || '');
+const navOf = v => ({ ziyaretler:'ziyaretler', teklifler:'teklifler', teklifForm:'teklifler', teklifDetay:'teklifler', proformalar:'proformalar', musteriler:'musteriler', musteriDetay:'musteriler', personeller:'personeller', personelDetay:'personeller', urunler:'urunler', raporlar:'raporlar' }[v] || '');
 /* Logoya 2 sn basılı tutunca ayarlar açılır */
 function bindBrand() {
   const b = $('#brand'); let t = null;
@@ -2766,7 +2767,7 @@ A.saveTeklif = async el => {
   t.iskontoTip = 'tutar'; t.iskontoDeger = 0; t.iskontoTutar = r2(Math.max(0, +t.iskontoTutar || 0)); t.pesinat = r2(+t.pesinat || 0); t.pesinatTarih = t.pesinat > 0 ? (t.pesinatTarih || '') : '';
   t.updated = Date.now();
   if (tkKisi) { if (!d.id) { t.olusturan = tkKisi; t.olusturanAt = t.updated; } t.duzenleyen = tkKisi; t.duzenleyenAt = t.updated; }
-  DB.teklif.upsert(t); saveVariants(t.items);
+  DB.teklif.upsert(t); saveVariants(t.items); if (typeof ziySiparisBagla === 'function') ziySiparisBagla(t);
   logAct(`${t.tur === 'proforma' ? 'Proforma' : 'Sipariş'} ${t.no} ${d.id ? 'düzenlendi' : 'oluşturuldu'}`);
   tkPanelKapat(); toast(d.id ? 'Değişiklikler kaydedildi' : `${t.tur === 'proforma' ? 'Proforma' : 'Sipariş'} ${t.no} kaydedildi`); go('teklifDetay', { id: t.id });
   { const b = sipBag(t); if (d.id && b && (b.bag === 'onaylandi' || b.bag === 'bekliyor')) sipGonder(t, { sessiz: true }); }
@@ -3638,8 +3639,8 @@ function textAsk(title, value, onOk, max = 80) {
 // Formda yalnızca il / ilçe / mahalle seçilir. Eski kayıtlardaki serbest adres (adresEk) silinmez, sona eklenir.
 const trAdresMetni = v => [v.mahalle, v.sokak, v.binaNo && `No:${v.binaNo}`, v.daireNo && `D:${v.daireNo}`, v.adresEk].filter(Boolean).join(' ');
 
-function cariForm(c, onSaved) {
-  const v = c ? { ...c } : { tur: '', unvan: '', ulke: 'Türkiye', sehir: '', ilce: '', adres: '', gsm: '', doviz: S.doviz, vkn: '', vd: '', sabit: '', yetkili: '', eposta: '' };
+function cariForm(c, onSaved, on) {   /* on: yeni cari için ön dolgu (ör. ziyaretten {unvan, gsm}) */
+  const v = c ? { ...c } : { tur: '', unvan: '', ulke: 'Türkiye', sehir: '', ilce: '', adres: '', gsm: '', doviz: S.doviz, vkn: '', vd: '', sabit: '', yetkili: '', eposta: '', ...(on || {}) };
   for (const k of ['mahalle', 'sokak', 'binaNo', 'daireNo', 'pk', 'adresEk']) v[k] ??= '';
   // Eski kayıt: yapılandırılmış adres yoksa serbest adres "ek bilgi"ye taşınır, hiçbir şey kaybolmaz
   if (v.ulke === 'Türkiye' && v.adres && !v.mahalle && !v.adresEk) v.adresEk = v.adres;
@@ -4153,7 +4154,7 @@ VIEWS.raporlar = main => {
       <div class="ph-act"><button class="btn" data-act="repXls">${I('xls')} Excel</button><button class="btn" data-act="repPrint">${I('print')} PDF / Yazdır</button></div></div>
     <div class="toolbar"><div class="chips">${[['', 'Tümü'], ...Object.entries(TARIH_L)].map(([k, l]) => html`<button class="chip ${RQ.p === k ? 'on' : ''}" data-act="repP" data-k="${k}">${l}</button>`)}</div>
       <div class="${RQ.p === 'ozel' ? '' : 'hidden'}" style="display:flex;gap:8px"><input type="date" class="inp" id="rf" value="${RQ.from}" style="width:auto"><input type="date" class="inp" id="rt" value="${RQ.to}" style="width:auto"></div></div>
-    <div class="tabs rep-tabs">${[['genel', 'Genel Bakış'], ['teklif', 'Sipariş'], ['musteri', 'Müşteri'], ['personel', 'Personel'], ['urun', 'Ürün'], ['finans', 'Finansal Özet'], ['tahsilat', 'Tahsilat (hesap)']].map(([k, l]) => html`<button class="${RQ.tab === k ? 'on' : ''}" data-act="repTab" data-k="${k}">${l}</button>`)}</div>
+    <div class="tabs rep-tabs">${[['genel', 'Genel Bakış'], ['teklif', 'Sipariş'], ['musteri', 'Müşteri'], ['personel', 'Personel'], ['urun', 'Ürün'], ['finans', 'Finansal Özet'], ['tahsilat', 'Tahsilat (hesap)'], ['ziyaret', 'Ziyaret']].map(([k, l]) => html`<button class="${RQ.tab === k ? 'on' : ''}" data-act="repTab" data-k="${k}">${l}</button>`)}</div>
     <div id="rep"></div></div>`);
   ['rf', 'rt'].forEach(i => $('#' + i).addEventListener('change', e => { RQ[i === 'rf' ? 'from' : 'to'] = e.target.value; drawRep(); }));
   drawRep();
@@ -4190,6 +4191,7 @@ function repTahsilat(D) {
 function repTable(tab, D) {
   const { ts } = D;
   if (tab === 'tahsilat') return repTahsilat(D);
+  if (tab === 'ziyaret') return repZiyaret(D);
   if (tab === 'teklif') return { title: 'Sipariş raporu', cols: ['No', 'Tarih', 'Teslim', 'Müşteri', 'Personel', 'Döviz', 'Adet', 'Genel Toplam', 'Alınan', 'Kalan', 'Durum'], rows: ts.map(({ t, c }) => [t.no, fmtDate(t.tarih), fmtDate(t.teslim), t.cariSnap.unvan, t.personelAd, t.doviz, c.adet, money(c.genel, t.doviz), money(c.pes, t.doviz), money(c.kalan, t.doviz), tkDurum(t)]) };
   if (tab === 'musteri' || tab === 'personel') {
     const g = {}; for (const { t, c } of ts) { const k = tab === 'musteri' ? t.cariSnap.unvan : t.personelAd; const s = g[k] ||= { n: 0, top: {}, pes: {}, kal: {} }; s.n++; addTo(s.top, t.doviz, c.genel); addTo(s.pes, t.doviz, c.pes); addTo(s.kal, t.doviz, c.kalan); }
@@ -4440,7 +4442,7 @@ function purgeBin() {
 /* ---------- Yedekler: elle yedek + haftalık otomatik yedekler; geri yükleme şifre + "GERİ YÜKLE" onayı ister ----------
    Trafik: bu bölüm açılınca 1 küçük liste isteği; yedek alma ve geri yükleme sunucuda yapılır (veri bilgisayara inmez). */
 const YEDEK_TUR = { otomatik: 'Otomatik (haftalık)', elle: 'Elle', oncesi: 'Geri yükleme öncesi' };
-const YEDEK_AD = { teklifler: 'teklif', cariler: 'cari', odemeler: 'ödeme', urunler: 'ürün', personeller: 'personel', odeme_yontemleri: 'ödeme yöntemi', variant: 'varyant', meta: 'ayar' };
+const YEDEK_AD = { teklifler: 'teklif', cariler: 'cari', odemeler: 'ödeme', urunler: 'ürün', personeller: 'personel', odeme_yontemleri: 'ödeme yöntemi', variant: 'varyant', meta: 'ayar', ziyaretler: 'ziyaret' };
 const yedekOzet = oz => Object.entries(oz || {}).filter(([k]) => YEDEK_AD[k]).map(([k, n]) => `${n} ${YEDEK_AD[k]}`).join(' · ') || '—';
 async function setYedek(b) {
   mount(b, html`<div class="card"><div class="card-h"><h3>Yedekler</h3><button class="btn sm primary" data-yal>Şimdi yedekle</button></div>
@@ -5020,6 +5022,234 @@ setPdf = function (b) {
   });
 };
 </script>
+<style id="ziyaret-css">
+.zy-say{margin-left:auto;background:#E6B22A;color:#1a1a1a;border-radius:10px;padding:1px 8px;font-size:11px;font-weight:800}
+.cb-tile .zy-say{position:absolute;top:8px;right:10px}.side.mini .nav-item .zy-say{display:none}
+.zy-st{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px;margin:0 0 12px}
+@media (max-width:700px){.zy-st{grid-template-columns:repeat(2,minmax(0,1fr))}}
+.zy-tag{display:inline-flex;align-items:center;gap:4px;height:22px;padding:0 9px;border-radius:20px;font-size:11.5px;font-weight:700;white-space:nowrap;border:1px solid}
+.zy-dusunuyor{color:var(--warn);border-color:color-mix(in srgb,var(--warn) 40%,transparent);background:color-mix(in srgb,var(--warn) 10%,transparent)}
+.zy-gec{color:var(--err);border-color:color-mix(in srgb,var(--err) 45%,transparent);background:color-mix(in srgb,var(--err) 8%,transparent)}
+.zy-teklif{color:var(--vio);border-color:color-mix(in srgb,var(--vio) 40%,transparent);background:color-mix(in srgb,var(--vio) 10%,transparent)}
+.zy-siparis{color:var(--ok);border-color:color-mix(in srgb,var(--ok) 40%,transparent);background:color-mix(in srgb,var(--ok) 10%,transparent)}
+.zy-kayip,.zy-silindi{color:var(--muted);border-color:var(--border-2);background:rgba(120,130,145,.12)}
+.zy-f .zy-g2{display:grid;grid-template-columns:1fr 1fr;gap:10px}@media (max-width:640px){.zy-f .zy-g2{grid-template-columns:1fr}}
+.zy-it{display:grid;grid-template-columns:minmax(0,1fr) 64px 120px 34px;gap:6px;align-items:center;margin-bottom:6px}
+.zy-it [data-h]{grid-column:1/-1;margin-top:-2px}.zy-it [data-h]:empty{display:none}
+.zy-f [hidden]{display:none!important}
+@media (max-width:640px){.zy-it{grid-template-columns:64px minmax(0,1fr) 34px}.zy-it [data-if="ad"]{grid-column:1/-1}}
+.zy-sec{display:flex;flex-wrap:wrap;gap:6px}.zy-sec .btn.on{border-color:var(--accent);color:var(--accent);background:color-mix(in srgb,var(--accent) 10%,transparent)}
+.zy-izin{display:flex;align-items:center;gap:8px;font-size:13px;margin-top:6px}
+.zy-top{display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;margin:6px 0 0;font-size:13px}
+.zy-sub{font-size:12px;color:var(--muted)}
+</style>
+<script id="ziyaret-js">
+/* =====================================================================
+   ZİYARETLER — mağazaya gelen müşterilerin kaydı (kim geldi, nereden duydu, neye baktı, hangi fiyat verildi, sonuç).
+   Kayıtlar Teklif'in diğer kayıtları gibi pt_rows'ta ('ziyaretler'): internetsiz çalışır, diğer bilgisayarlara anında gider,
+   aynı anda düzenlemede çakışma koruması geçerlidir. Sipariş Takibi bu kayıtları görmez. Ek sunucu isteği yoktur.
+   Ziyaretçi Müşteriler listesine yalnız "Teklife dönüştür" ile eklenir. Silinen ziyaret çöp işaretiyle saklanır (veri silinmez).
+   ===================================================================== */
+DB.ziyaret = Table('ziyaretler');
+IP.kapi = '<path d="M3 21h18"/><path d="M6 21V4.5A1.5 1.5 0 0 1 7.5 3h9A1.5 1.5 0 0 1 18 4.5V21"/><circle cx="14.5" cy="12.5" r="1"/>';
+const ZY_KAYNAK = ['Instagram', 'Google', 'Tavsiye', 'Yoldan geçen', 'Eski müşteri', 'Diğer'];
+const ZY_NEDEN = ['Fiyat', 'Ürün yok', 'Teslim süresi', 'Başka yerden aldı', 'Vazgeçti', 'Diğer'];
+const ZY_DURUM = { dusunuyor: 'Düşünüyor', teklif: 'Teklif hazırlanıyor', siparis: 'Siparişe döndü', kayip: 'Kaybedildi' };
+const ZQ = { q: '', f: '', lim: 100 };
+const zyAd = z => (z.cariId && DB.cari.find(z.cariId)?.unvan) || z.cariAd || z.ad || '—';
+const zyTel = z => (z.cariId && DB.cari.find(z.cariId)?.gsm) || z.tel || '';
+const zyGun = z => isoOf(z.tarih || z.created || Date.now());
+const zyAranacak = z => !z.deletedAt && z.durum === 'dusunuyor' && z.takip && z.takip <= todayISO();
+const zyToplam = z => r2((z.items || []).reduce((a, i) => a + (+i.fiyat || 0) * (+i.adet || 0), 0));
+const zyVerilen = z => +z.paket > 0 ? r2(+z.paket) : zyToplam(z);
+const zyUrunAd = u => [u.kategori, u.model, u.modul, u.olcu, u.renk].filter(Boolean).join(' · ');
+function zyTag(z) {
+  if (z.deletedAt) return html`<span class="zy-tag zy-silindi">Silindi</span>`;
+  if (z.durum === 'siparis') { const t = z.teklifId && DB.teklif.find(z.teklifId); return html`<span class="zy-tag zy-siparis">${t ? `Sipariş ${t.no}` : 'Siparişe döndü'}</span>`; }
+  if (z.durum === 'kayip') return html`<span class="zy-tag zy-kayip">Kaybedildi${z.kayipNeden ? ' · ' + z.kayipNeden : ''}</span>`;
+  if (z.durum === 'teklif') return html`<span class="zy-tag zy-teklif">Teklif hazırlanıyor</span>`;
+  if (zyAranacak(z)) return html`<span class="zy-tag zy-gec">${z.takip === todayISO() ? 'Bugün aranacak' : 'Aranacaktı · ' + fmtDate(z.takip).slice(0, 5)}</span>`;
+  return html`<span class="zy-tag zy-dusunuyor">Düşünüyor${z.takip ? ' · ' + fmtDate(z.takip).slice(0, 5) : ''}</span>`;
+}
+function ziySayCiz() {
+  const n = DB.ziyaret.all().filter(zyAranacak).length;
+  const nb = document.querySelector('#nav [data-v="ziyaretler"]');
+  if (nb) { let b = nb.querySelector('.zy-say'); if (!b) { b = document.createElement('b'); b.className = 'zy-say'; nb.appendChild(b); } b.textContent = n; b.hidden = !n; b.title = `${n} müşteri bugün aranacak`; }
+  document.querySelectorAll('.cb-tile .zy-say').forEach(b => { b.textContent = n; b.hidden = !n; });
+}
+setInterval(() => { try { ziySayCiz(); } catch (_) {} }, 5000);
+setTimeout(() => { try { ziySayCiz(); } catch (_) {} }, 900);
+
+VIEWS.ziyaretler = main => {
+  mount(main, html`<div class="page fill"><div class="ph"><div><h1>Ziyaretler</h1><div class="muted sm">Mağazaya gelen müşteriler</div></div><div class="ph-act"><button class="btn primary" data-act="zyYeni">${I('plus')} Yeni ziyaret</button></div></div>
+    <div class="zy-st" id="zySt"></div>
+    <div class="toolbar"><div class="chips">${[['', 'Tümü'], ['aranacak', 'Bugün aranacaklar'], ['dusunuyor', 'Düşünüyor'], ['teklif', 'Teklif hazırlanıyor'], ['siparis', 'Siparişe döndü'], ['kayip', 'Kaybedildi'], ['silinen', 'Silinenler']].map(([k, l]) => html`<button class="chip ${ZQ.f === k ? 'on' : ''}" data-act="zyF" data-k="${k}">${l}</button>`)}</div>
+      <div class="search"><span>${I('search')}</span><input class="inp" id="zq" placeholder="Müşteri, telefon, ürün, not ara" value="${ZQ.q}" maxlength="60"></div></div><div class="tw" id="ztw"></div></div>`);
+  $('#zq').addEventListener('input', debounce(e => { ZQ.q = clean(e.target.value, 60); ZQ.lim = 100; drawZy(); }));
+  drawZy();
+};
+A.zyF = el => { ZQ.f = el.dataset.k; ZQ.lim = 100; go('ziyaretler'); };
+A.zyDaha = () => { ZQ.lim += 100; drawZy(); };
+function drawZy() {
+  const tw = $('#ztw'); if (!tw) return;
+  const all = DB.ziyaret.all(), canli = all.filter(z => !z.deletedAt), t0 = todayISO(), ay = t0.slice(0, 7);
+  const buAy = canli.filter(z => zyGun(z).startsWith(ay));
+  const oran = buAy.length ? Math.round(100 * buAy.filter(z => z.durum === 'siparis').length / buAy.length) : 0;
+  mount($('#zySt'), html`${[['Bugün', canli.filter(z => zyGun(z) === t0).length], ['Bu ay', buAy.length], ['Bu ay siparişe dönen', `%${oran}`], ['Bugün aranacak', canli.filter(zyAranacak).length]].map(([l, v]) => html`<div class="stat"><div class="muted sm">${l}</div><div class="v">${v}</div></div>`)}`);
+  const q = trAra(ZQ.q);
+  let rows = (ZQ.f === 'silinen' ? all.filter(z => z.deletedAt) : canli).filter(z => !ZQ.f || ZQ.f === 'silinen' || (ZQ.f === 'aranacak' ? zyAranacak(z) : z.durum === ZQ.f))
+    .filter(z => !q || trAra([zyAd(z), zyTel(z), z.kaynak, z.personelAd, z.not, ...(z.items || []).map(i => i.ad)].join(' ')).includes(q))
+    .sort((a, b) => ZQ.f === 'aranacak' ? String(a.takip).localeCompare(String(b.takip)) : (b.tarih || 0) - (a.tarih || 0));
+  const tumu = rows.length; rows = rows.slice(0, ZQ.lim);
+  const urunler = z => { const L = (z.items || []).map(i => `${i.ad}${+i.adet > 1 ? ' ×' + i.adet : ''}`); return L.length ? L.slice(0, 2).join(', ') + (L.length > 2 ? ` +${L.length - 2}` : '') : '—'; };
+  const fiyat = z => zyVerilen(z) ? money(zyVerilen(z), z.doviz || 'TRY') : '';
+  mount(tw, rows.length ? html`<table class="tbl resp"><thead><tr>${['Tarih', 'Müşteri', 'Baktığı ürünler', 'Verilen fiyat', 'Karşılayan', 'Durum', ''].map(h => html`<th><div class="thi">${h}</div></th>`)}</tr></thead><tbody>
+    ${rows.map(z => html`<tr data-act="zyAc" data-id="${z.id}"><td>${fmtDT(z.tarih || z.created)}</td><td class="b">${zyAd(z)}<div class="zy-sub">${[z.kaynak, zyTel(z)].filter(Boolean).join(' · ')}</div></td><td>${urunler(z)}</td><td>${fiyat(z) || '—'}</td><td>${z.personelAd || '—'}</td><td>${zyTag(z)}</td>
+      <td><button class="btn ghost icon sm" data-act="zyMenu" data-id="${z.id}" aria-label="İşlemler">${I('dots')}</button></td></tr>`)}</tbody></table>
+    <div class="cards">${rows.map(z => html`<div class="lcard" data-act="zyAc" data-id="${z.id}"><div class="row"><span class="ttl">${zyAd(z)}</span><button class="btn ghost icon sm" data-act="zyMenu" data-id="${z.id}" aria-label="İşlemler">${I('dots')}</button></div>
+      <div class="row sm muted"><span>${fmtDT(z.tarih || z.created)}</span><span>${z.personelAd || ''}</span></div><div class="row sm"><span>${urunler(z)}</span><span style="white-space:nowrap">${fiyat(z)}</span></div><div class="row sm">${zyTag(z)}</div></div>`)}</div>${dahaBtn(tumu - rows.length, 'zyDaha')}`
+    : html`<div class="empty"><b>${all.length ? 'Bu filtrede ziyaret yok' : 'Henüz ziyaret yok'}</b>${all.length ? '' : 'Mağazaya gelen müşteriyi Yeni ziyaret ile kaydedin.'}</div>`);
+  ziySayCiz();
+}
+A.zyYeni = () => ziyaretForm(null);
+A.zyAc = el => { const z = DB.ziyaret.find(el.dataset.id); if (z) ziyaretForm(z); };
+A.zyMenu = (el, e) => { e.stopPropagation(); const z = DB.ziyaret.find(el.dataset.id); if (!z) return;
+  const L = z.deletedAt ? [{ label: 'Geri al', icon: 'refresh', run: () => { const y = { ...z, updated: Date.now() }; delete y.deletedAt; DB.ziyaret.upsert(y); toast('Ziyaret geri alındı'); drawZy(); } }]
+    : [{ label: 'Düzenle', icon: 'edit', run: () => ziyaretForm(z) },
+       ...(z.durum !== 'siparis' ? [{ label: 'Teklife dönüştür', icon: 'doc', run: () => ziyTeklifeAc(z) }] : z.teklifId && DB.teklif.find(z.teklifId) ? [{ label: 'Siparişi aç', icon: 'doc', run: () => go('teklifDetay', { id: z.teklifId }) }] : []),
+       ...(zyTel(z) ? [{ label: 'Ara: ' + zyTel(z), icon: 'user', run: () => { location.href = 'tel:' + zyTel(z).replace(/[^\d+]/g, ''); } }] : []), '-',
+       { label: 'Sil', icon: 'trash', danger: true, run: async () => {
+         if (!await confirmBox({ title: 'Ziyareti sil', danger: true, ok: 'Sil', body: html`<p><b>${zyAd(z)}</b> ziyareti silinecek. Silinenler filtresinden geri alabilirsiniz.</p>` })) return;
+         DB.ziyaret.upsert({ ...z, deletedAt: Date.now(), updated: Date.now() }); toast('Ziyaret silindi'); drawZy(); } }];
+  popMenu(el, L); };
+
+/* ---------- Ziyaret formu ---------- */
+function ziyaretForm(z, onSaved) {
+  const v = z ? deep(z) : { id: uid(), tarih: Date.now(), ad: '', tel: '', izin: false, cariId: '', kaynak: '', personelId: '', doviz: S.doviz || 'TRY', items: [], paket: 0, durum: '', takip: '', kayipNeden: '', not: '' };
+  if (!v.items.length) v.items.push({ uid: uid(), ad: '', adet: 1, fiyat: 0 });
+  const kisi = kimTemiz(Local.get('kisi', ''));
+  if (!z && !v.personelId) v.personelId = DB.personel.all().find(p => persAktif(p) && kimTemiz(p.ad) === kisi)?.id || '';
+  const urunListe = DB.urun.all().filter(u => katGorunur(u.kategori)).map(u => ({ u, ad: zyUrunAd(u) }));
+  const kilitli = v.durum === 'siparis';
+  const m = modal({ title: z ? 'Ziyaret' : 'Yeni ziyaret', size: 'lg', cls: 'zy-f', body: html`
+    <div class="zy-g2">
+      <div class="field"><label>Müşteri <span class="req">*</span></label><div style="display:flex;gap:6px"><input class="inp" data-z="ad" value="${v.cariId ? zyAd(v) : v.ad}" maxlength="80" placeholder="Ad soyad / firma" ${v.cariId ? 'disabled' : ''} autofocus><button type="button" class="btn" data-cari>${v.cariId ? 'Değiştir' : 'Kayıtlı müşteri'}</button></div><span class="err-t" data-e="ad"></span></div>
+      <div class="field"><label>Telefon</label><input class="inp" data-z="tel" inputmode="tel" value="${v.cariId ? zyTel(v) : v.tel}" maxlength="30" placeholder="0532 000 00 00" ${v.cariId ? 'disabled' : ''}>
+        <label class="zy-izin" ${v.cariId ? 'hidden' : ''}><input type="checkbox" data-z="izin" ${v.izin ? 'checked' : ''}> İletişim bilgisi kaydı için izin alındı</label><span class="err-t" data-e="tel"></span></div>
+      <div class="field"><label>Nereden duydu</label><select class="inp" data-z="kaynak"><option value="">Seçin</option>${ZY_KAYNAK.map(k => html`<option ${v.kaynak === k ? 'selected' : ''}>${k}</option>`)}</select></div>
+      <div class="field"><label>Karşılayan</label><select class="inp" data-z="personelId"><option value="">Seçin</option>${DB.personel.all().filter(p => persAktif(p) || p.id === v.personelId).sort((a, b) => a.ad.localeCompare(b.ad, 'tr')).map(p => html`<option value="${p.id}" ${v.personelId === p.id ? 'selected' : ''}>${p.ad}</option>`)}</select></div>
+    </div>
+    <div class="field" style="margin-top:6px"><label style="display:flex;justify-content:space-between;align-items:center">Baktığı ürünler ve verilen fiyat <select class="inp" data-z="doviz" style="width:auto;height:30px">${CURS.map(c => html`<option ${v.doviz === c ? 'selected' : ''}>${c}</option>`)}</select></label>
+      <datalist id="zyUrunList">${urunListe.slice(0, 1500).map(x => html`<option value="${x.ad}">`)}</datalist>
+      <div data-items></div><button type="button" class="btn sm" data-ekle>${I('plus')} Ürün ekle</button>
+      <div class="zy-top"><span class="muted" data-toplam></span><span style="display:flex;align-items:center;gap:6px">Paket fiyatı / indirimli toplam <input class="inp" data-z="paket" inputmode="decimal" value="${numStr(v.paket)}" placeholder="—" style="width:130px"></span></div></div>
+    <div class="field" style="margin-top:10px"><label>Sonuç <span class="req">*</span></label>
+      ${kilitli ? html`<div>${zyTag(v)}</div>` : html`<div class="zy-sec" data-sonuc>${[['dusunuyor', 'Düşünüyor'], ['teklif', 'Teklif hazırla'], ['kayip', 'Kaybedildi']].map(([k, l]) => html`<button type="button" class="btn sm ${v.durum === k ? 'on' : ''}" data-d="${k}">${l}</button>`)}</div>`}<span class="err-t" data-e="durum"></span></div>
+    <div class="field" data-takipw ${v.durum === 'dusunuyor' ? '' : 'hidden'}><label>Takip tarihi (o gün "Bugün aranacaklar"da görünür)</label><input type="date" class="inp" data-z="takip" value="${v.takip}" min="${todayISO()}" style="max-width:200px"></div>
+    <div class="field" data-nedenw ${v.durum === 'kayip' ? '' : 'hidden'}><label>Kaybedilme nedeni</label><div class="zy-sec" data-neden>${ZY_NEDEN.map(n => html`<button type="button" class="btn sm ${v.kayipNeden === n ? 'on' : ''}" data-n="${n}">${n}</button>`)}</div></div>
+    <div class="field"><label>Not</label><textarea class="inp" data-z="not" rows="2" maxlength="1000" placeholder="Eşiyle tekrar gelecek, renk kartelası istedi…">${v.not}</textarea></div>
+    ${z ? html`<p class="muted sm" style="margin:4px 0 0">${[fmtDT(v.tarih), v.olusturan && 'Kaydeden: ' + v.olusturan, v.duzenleyen && v.duzenleyen !== v.olusturan && 'Son düzenleyen: ' + v.duzenleyen].filter(Boolean).join(' · ')}</p>` : ''}`,
+    foot: html`${z && !kilitli ? html`<button class="btn" data-teklif style="margin-right:auto">${I('doc')} Teklife dönüştür</button>` : ''}<button class="btn" data-x>Vazgeç</button><button class="btn primary" data-s>Kaydet</button>`,
+    onMount: mm => {
+      const box = mm.$('[data-items]');
+      const toplam = () => { const t = zyToplam(v); mm.$('[data-toplam]').textContent = t ? `Ürünler toplamı: ${money(t, v.doviz)}` : ''; };
+      const ciz = () => { mount(box, v.items.map((i, k) => { const u = i.urunId && DB.urun.find(i.urunId);
+        return html`<div class="zy-it" data-i="${k}"><input class="inp" data-if="ad" list="zyUrunList" value="${i.ad}" maxlength="120" placeholder="Ürün (katalogdan seçin ya da yazın)"><input class="inp" data-if="adet" inputmode="numeric" value="${i.adet}" title="Adet"><input class="inp" data-if="fiyat" inputmode="decimal" value="${numStr(i.fiyat)}" placeholder="Fiyat"><button type="button" class="btn ghost icon sm" data-sil="${k}" aria-label="Satırı sil">${I('x')}</button>
+          <span class="muted sm" data-h>${u && +u.fiyat ? `Liste fiyatı: ${money(u.fiyat, u.doviz)}` : ''}</span></div>`; })); toplam(); };
+      /* satır yerinde güncellenir (liste yeniden çizilmez: yazarken odak kaybolmasın) */
+      const satir = k => { const r = box.querySelector(`[data-i="${k}"]`), i = v.items[k]; if (!r || !i) return; const u = i.urunId && DB.urun.find(i.urunId);
+        const h = r.querySelector('[data-h]'); if (h) h.textContent = u && +u.fiyat ? `Liste fiyatı: ${money(u.fiyat, u.doviz)}` : '';
+        const f = r.querySelector('[data-if="fiyat"]'); if (f && document.activeElement !== f) f.value = numStr(i.fiyat); toplam(); };
+      ciz();
+      box.addEventListener('input', e => { const r = e.target.closest('[data-i]'); if (!r) return; const i = v.items[+r.dataset.i], f = e.target.dataset.if;
+        if (f === 'ad') { i.ad = clean(e.target.value, 120); const x = urunListe.find(y => y.ad === i.ad); i.urunId = x ? x.u.id : ''; if (x && !i.fiyat && +x.u.fiyat && x.u.doviz === v.doviz) i.fiyat = +x.u.fiyat; satir(+r.dataset.i); }
+        if (f === 'adet') i.adet = Math.max(0, Math.min(9999, Math.round(num(e.target.value)) || 0));
+        if (f === 'fiyat') { const n = num(e.target.value); i.fiyat = Number.isFinite(n) ? Math.max(0, r2(n)) : 0; }
+        toplam(); });
+      box.addEventListener('click', e => { const b = e.target.closest('[data-sil]'); if (!b) return; v.items.splice(+b.dataset.sil, 1); if (!v.items.length) v.items.push({ uid: uid(), ad: '', adet: 1, fiyat: 0 }); ciz(); });
+      mm.el.addEventListener('change', e => { const k = e.target.dataset.z; if (!k) return;
+        if (k === 'izin') v.izin = e.target.checked; else if (k === 'paket') { const n = num(e.target.value); v.paket = Number.isFinite(n) ? Math.max(0, r2(n)) : 0; }
+        else v[k] = e.target.value; if (k === 'doviz') v.items.forEach((_, n) => satir(n)); });
+      mm.el.addEventListener('click', e => {
+        if (e.target.closest('[data-ekle]')) { v.items.push({ uid: uid(), ad: '', adet: 1, fiyat: 0 }); ciz(); box.querySelector(`[data-i="${v.items.length - 1}"] [data-if="ad"]`)?.focus(); return; }
+        const d = e.target.closest('[data-sonuc] [data-d]'); if (d) { v.durum = d.dataset.d; mm.el.querySelectorAll('[data-sonuc] [data-d]').forEach(b => b.classList.toggle('on', b === d));
+          mm.$('[data-takipw]').hidden = v.durum !== 'dusunuyor'; mm.$('[data-nedenw]').hidden = v.durum !== 'kayip';
+          if (v.durum === 'dusunuyor' && !v.takip) { v.takip = isoOf(Date.now() + 3 * 864e5); mm.$('[data-z="takip"]').value = v.takip; } mm.$('[data-e="durum"]').textContent = ''; return; }
+        const n = e.target.closest('[data-neden] [data-n]'); if (n) { v.kayipNeden = v.kayipNeden === n.dataset.n ? '' : n.dataset.n; mm.el.querySelectorAll('[data-neden] [data-n]').forEach(b => b.classList.toggle('on', b.dataset.n === v.kayipNeden)); return; }
+        if (e.target.closest('[data-cari]')) { picker({ title: 'Kayıtlı müşteri', value: v.cariId, options: DB.cari.all().map(c => ({ v: c.id, l: c.unvan, sub: [c.gsm, c.sehir].filter(Boolean).join(' · ') })),
+          onPick: id => { v.cariId = id; const c = DB.cari.find(id); const a = mm.$('[data-z="ad"]'), t = mm.$('[data-z="tel"]'); a.value = c?.unvan || ''; a.disabled = true; t.value = c?.gsm || ''; t.disabled = true; mm.$('.zy-izin').hidden = true; mm.$('[data-cari]').textContent = 'Değiştir'; mm.$('[data-e="ad"]').textContent = ''; } }); return; }
+        if (e.target.closest('[data-s]')) return kaydet(false);
+        if (e.target.closest('[data-teklif]')) return kaydet(true);
+      });
+      const kaydet = async teklife => {
+        if (!v.cariId) { v.ad = clean(mm.$('[data-z="ad"]').value, 80); v.tel = clean(mm.$('[data-z="tel"]').value, 30); }
+        v.not = cleanML(mm.$('[data-z="not"]').value, 1000);
+        let hata = false; const err = (k, msg) => { const el = mm.$(`[data-e="${k}"]`); if (el) el.textContent = msg; hata = true; };
+        mm.el.querySelectorAll('.err-t').forEach(el => { el.textContent = ''; });
+        if (!v.cariId && v.ad.length < 2) err('ad', 'Müşteri adını yazın ya da kayıtlı müşteri seçin');
+        if (!v.cariId && v.tel && !v.izin) err('tel', 'İzin alınmadan telefon kaydedilmez: kutuyu işaretleyin ya da telefonu silin');
+        if (v.tel && !/^[+\d][\d\s()-]{6,}$/.test(v.tel)) err('tel', 'Telefon numarasını kontrol edin');
+        if (!kilitli && !teklife && !v.durum) err('durum', 'Sonucu seçin');
+        if (hata) return;
+        const k = await kimSor(z ? 'Ziyaret düzenleme' : 'Yeni ziyaret'); if (k === null) return;
+        const row = { ...v, items: v.items.filter(i => i.ad).map(i => ({ uid: i.uid || uid(), ad: i.ad, ...(i.urunId ? { urunId: i.urunId } : {}), adet: +i.adet || 0, fiyat: r2(+i.fiyat || 0) })), updated: Date.now() };
+        if (teklife && row.durum !== 'siparis') row.durum = 'teklif';
+        if (row.cariId) { row.cariAd = DB.cari.find(row.cariId)?.unvan || row.cariAd || ''; delete row.ad; delete row.tel; delete row.izin; } else if (!row.tel) delete row.izin;
+        if (row.durum !== 'dusunuyor') delete row.takip; if (row.durum !== 'kayip') delete row.kayipNeden;
+        const p = DB.personel.find(row.personelId); row.personelAd = p ? p.ad : '';
+        if (!z) { row.created = row.tarih; row.olusturan = k; } row.duzenleyen = k; row.duzenleyenAt = row.updated;
+        for (const key of Object.keys(row)) if (row[key] === '' || row[key] == null) delete row[key];
+        DB.ziyaret.upsert(row); logAct(`Ziyaret ${z ? 'düzenlendi' : 'kaydedildi'}: ${zyAd(row)}`);
+        mm.close(); toast(z ? 'Ziyaret güncellendi' : 'Ziyaret kaydedildi');
+        if (state.view === 'ziyaretler') drawZy(); ziySayCiz(); onSaved && onSaved(row);
+        if (row.durum === 'teklif' && (teklife || !z || z.durum !== 'teklif')) ziyTeklifeAc(row);
+      };
+    } });
+  return m;
+}
+
+/* ---------- Teklife dönüştür: müşteri yoksa önce cari açılır, sonra sipariş formu dolu gelir ---------- */
+function ziyTeklifeAc(z) {
+  z = DB.ziyaret.find(z.id) || z;
+  if (!z.cariId || !DB.cari.find(z.cariId)) {
+    toast('Önce müşteri kaydını tamamlayın; sonra sipariş formu açılır.');
+    return cariForm(null, c => { const y = { ...(DB.ziyaret.find(z.id) || z), cariId: c.id, cariAd: c.unvan, updated: Date.now() }; delete y.ad; delete y.tel; delete y.izin; DB.ziyaret.upsert(y); ziyTeklifeAc(y); }, { unvan: z.ad || '', gsm: z.tel || '' });
+  }
+  if (tkPanel.el) { if (tkDirty()) return toast('Açık bir sipariş formu var. Önce onu kaydedin ya da kapatın.', 'err', 6000); tkPanelKapat(); }
+  const d = newDraft(); d.doviz = CURS.includes(z.doviz) ? z.doviz : (S.doviz || 'TRY'); d.cariId = z.cariId; d.ziyaretId = z.id;
+  if (z.personelId && persAktif(DB.personel.find(z.personelId))) d.personelId = z.personelId;
+  try { bkDovizUygula(d); } catch (_) {}
+  for (const i of z.items || []) {
+    const u = i.urunId && DB.urun.find(i.urunId);
+    d.items.push(u ? { uid: uid(), urunId: u.id, kod: u.kod, kategori: u.kategori, model: u.model, modul: u.modul, olcu: u.olcu, renk: u.renk, yon: u.yon, fotoCustom: false, fiyat: r2(+i.fiyat || 0), adet: +i.adet || 1, aciklama: '' }
+      : { uid: uid(), kategori: i.ad, model: '', modul: '', olcu: '', renk: '', yon: '', fotoCustom: false, fiyat: r2(+i.fiyat || 0), adet: +i.adet || 1, aciklama: '' });
+  }
+  const top = zyToplam(z); if (+z.paket > 0 && top > +z.paket) d.iskontoTutar = r2(top - z.paket);
+  if (z.durum !== 'teklif' && z.durum !== 'siparis') DB.ziyaret.upsert({ ...z, durum: 'teklif', updated: Date.now() });
+  tkPanelKur(null, { d, orig: null });
+}
+/* Sipariş kaydedilince bağlı ziyaret "Siparişe döndü" olur (yalnız bir kez; ek istek yok, aynı gönderime girer) */
+function ziySiparisBagla(t) {
+  if (!t || !t.ziyaretId) return; const z = DB.ziyaret.find(t.ziyaretId); if (!z || z.durum === 'siparis') return;   // ilk sipariş bağlanır (kopyalanan siparişler değiştirmez)
+  const y = { ...z, durum: 'siparis', teklifId: t.id, updated: Date.now() }; delete y.takip; delete y.kayipNeden; DB.ziyaret.upsert(y);
+}
+
+/* ---------- Rapor: Raporlar → Ziyaret ---------- */
+function repZiyaret(D) {
+  const rg = D.rg, L = DB.ziyaret.all().filter(z => !z.deletedAt && (!rg || (zyGun(z) >= rg[0] && zyGun(z) <= rg[1])));
+  const rows = [], grup = (ad, anahtar) => {
+    const g = new Map(); for (const z of L) { const k = anahtar(z) || 'Belirtilmemiş'; const s = g.get(k) || { n: 0, s: 0, k: 0 }; s.n++; if (z.durum === 'siparis') s.s++; if (z.durum === 'kayip') s.k++; g.set(k, s); }
+    [...g.entries()].sort((a, b) => b[1].n - a[1].n).forEach(([k, s]) => rows.push([ad, k, s.n, s.s, s.n ? `%${Math.round(100 * s.s / s.n)}` : '—', s.k]));
+  };
+  const s = L.filter(z => z.durum === 'siparis').length;
+  rows.push(['Genel', 'Toplam ziyaret', L.length, s, L.length ? `%${Math.round(100 * s / L.length)}` : '—', L.filter(z => z.durum === 'kayip').length]);
+  grup('Nereden duydu', z => z.kaynak); grup('Karşılayan', z => z.personelAd); grup('Ay', z => zyGun(z).slice(0, 7));
+  const kn = new Map(); L.filter(z => z.durum === 'kayip').forEach(z => kn.set(z.kayipNeden || 'Belirtilmemiş', (kn.get(z.kayipNeden || 'Belirtilmemiş') || 0) + 1));
+  [...kn.entries()].sort((a, b) => b[1] - a[1]).forEach(([k, n]) => rows.push(['Kaybedilme nedeni', k, n, '', '', n]));
+  return { title: 'Ziyaret raporu', cols: ['Grup', 'Değer', 'Ziyaret', 'Siparişe dönen', 'Dönüşüm', 'Kaybedilen'], rows };
+}
+</script>
+
 <script id="akilli-pencere-js">
 /* ===== akilli: AKILLI PENCERE =====
    Pencere içeriğine göre genişler: sığmayan tablo, yana taşan kutu, tek satırda kesilen yazı ve

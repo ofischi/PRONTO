@@ -1157,7 +1157,12 @@ const Sync = {
     for (const o of await idbAll('outbox')) { this.outbox.set(o.k, o); o.deleted ? mem(o.tbl).delete(o.id) : mem(o.tbl).set(o.id, o.data); }
   },
   drop(o) { this.outbox.delete(o.k); idbTx('outbox', s => s.delete(o.k)).catch(() => {}); },
-  put(tbl, id, data) { mem(tbl).set(id, data); this.queue({ k: kOf(tbl, id), tbl, id, data, deleted: false }); },
+  put(tbl, id, data) {
+    /* değişmeyen kayıt sunucuya gönderilmez (aynı nesne yerinde değiştirilmiş olabilir: o zaman karşılaştırılmaz, gönderilir) */
+    const cur = mem(tbl).get(id), k = kOf(tbl, id);
+    if (cur !== undefined && cur !== data && !this.outbox.has(k) && JSON.stringify(cur) === JSON.stringify(data)) return;
+    mem(tbl).set(id, data); this.queue({ k, tbl, id, data, deleted: false });
+  },
   del(tbl, id) { mem(tbl).delete(id); this.queue({ k: kOf(tbl, id), tbl, id, data: null, deleted: true }); },
   queue(o) {
     const prev = this.outbox.get(o.k);
@@ -1203,6 +1208,17 @@ const Sync = {
     }
     tableRegistry.get(m.tbl)?.invalidate(); remoteChanged();
   },
+  /* gönderilecek satırların sunucudaki sürümleri (tablo başına tek istek) */
+  async surumler(batch) {
+    const out = new Map(), gr = new Map();
+    for (const o of batch) { if (!gr.has(o.tbl)) gr.set(o.tbl, []); gr.get(o.tbl).push(o.id); }
+    for (const [tbl, ids] of gr) {
+      const liste = ids.map(id => '"' + String(id).replace(/["\\]/g, m => '\\' + m) + '"').join(',');
+      const rows = await api(`pt_rows?select=tbl,id,updated_at&tbl=eq.${encodeURIComponent(tbl)}&id=in.(${encodeURIComponent(liste)})`);
+      for (const r of rows || []) out.set(kOf(r.tbl, r.id), r.updated_at);
+    }
+    return out;
+  },
   async arsiv(tbl, id, veri, alanlar) {
     try { await api('rpc/pronto_cakisma_ekle', { method: 'POST', body: { p_tbl: tbl, p_id: String(id), p_veri: veri, p_alanlar: String(alanlar || '').slice(0, 1000) } }); }
     catch (e) { console.warn('Çakışma arşivi yazılamadı', e); }
@@ -1221,6 +1237,12 @@ const Sync = {
           /* sürüm denetimi sunucuda kurulu değilse (pronto-cakisma.sql) eski yöntemle gönder */
           if (e.status === 400 && !this.surumYok && /base_at/.test(e.message || '')) { this.surumYok = true; continue; }
           if (e.status !== 400 && e.status !== 409) throw e;
+          if (e.status === 409 && batch.length === 1) { await this.cakisma(batch[0]); continue; }   // tek kayıt: yeniden göndermeden birleştir
+          if (e.status === 409 && batch.length > 1) {
+            let ust = null; try { ust = await this.surumler(batch); } catch (_) {}
+            const cak = ust ? batch.filter(o => o.base && ust.has(o.k) && ust.get(o.k) > o.base) : [];
+            if (cak.length) { for (const o of cak) await this.cakisma(o); continue; }   // birleştirilenler yeni sürümle, diğerleri yine tek istekte gider
+          }
           /* Sunucu bir kaydı reddetti: tek tek gönder; geçersiz olanı at (sonsuz tekrar yok), çakışanı birleştir */
           res = [];
           for (const o of batch) {
@@ -2709,6 +2731,7 @@ A.saveTeklif = async el => {
     $('.validation-error')?.scrollIntoView({ behavior: 'smooth', block: 'center' });
     return;
   }
+  if (d.id && !tkDirty(d)) { tkPanelKapat(); toast('Değişiklik yok; kaydedilmedi.'); go('teklifDetay', { id: d.id }); return; }
   if (!tkKisi) { const k = await kimSor(d.id ? 'Sipariş düzenleme' : 'Yeni teklif'); if (k === null) return; tkKisi = k; }
   if (tkKisi) Local.set('kisi', tkKisi);
   if (d.id) {
@@ -4537,7 +4560,11 @@ async function startApp() {
   RT.start();
   const first = !Sync.last;
   if (Sync.outbox.size) Sync.flush();
-  try { await Sync.delta(); } catch (e) { toast(e.message, 'err'); }
+  /* canlı bağlantı kurulunca kaçanlar zaten çekilir; 4 sn içinde kurulamazsa burada çekilir (çift istek olmaz) */
+  const basla = Date.now();
+  const canli = !first && navigator.onLine && await new Promise(res => {   /* ilk girişte (cihazda veri yok) beklenmez */ const iv = setInterval(() => {
+    if (RT.joined || Sync._dp || Sync.lastDeltaAt >= basla) { clearInterval(iv); res(true); } else if (Date.now() - basla > 4000) { clearInterval(iv); res(false); } }, 100); });
+  try { if (canli && Sync._dp) await Sync._dp; else if (!canli || Sync.lastDeltaAt < basla) await Sync.delta(); } catch (e) { toast(e.message, 'err'); }
   if (Sync.online && first && !DB.yontem.all().length) DB.yontem.save(['Nakit', 'Havale', 'Kart', 'Çek'].map((ad, i) => ({ id: uid(), ad, aciklama: '', sira: i })));
   if (Sync.online) purgeBin();
   checkAppVersion();

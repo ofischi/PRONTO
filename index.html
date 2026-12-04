@@ -4156,7 +4156,7 @@ VIEWS.raporlar = main => {
       <div class="ph-act"><button class="btn" data-act="repXls">${I('xls')} Excel</button><button class="btn" data-act="repPrint">${I('print')} PDF / Yazdır</button></div></div>
     <div class="toolbar"><div class="chips">${[['', 'Tümü'], ...Object.entries(TARIH_L)].map(([k, l]) => html`<button class="chip ${RQ.p === k ? 'on' : ''}" data-act="repP" data-k="${k}">${l}</button>`)}</div>
       <div class="${RQ.p === 'ozel' ? '' : 'hidden'}" style="display:flex;gap:8px"><input type="date" class="inp" id="rf" value="${RQ.from}" style="width:auto"><input type="date" class="inp" id="rt" value="${RQ.to}" style="width:auto"></div></div>
-    <div class="tabs rep-tabs">${[['genel', 'Genel Bakış'], ['teklif', 'Sipariş'], ['musteri', 'Müşteri'], ['personel', 'Personel'], ['urun', 'Ürün'], ['finans', 'Finansal Özet'], ['tahsilat', 'Tahsilat (hesap)'], ['ziyaret', 'Ziyaret']].map(([k, l]) => html`<button class="${RQ.tab === k ? 'on' : ''}" data-act="repTab" data-k="${k}">${l}</button>`)}</div>
+    <div class="tabs rep-tabs">${[['genel', 'Genel Bakış'], ['teklif', 'Sipariş'], ['musteri', 'Müşteri'], ['personel', 'Personel'], ['urun', 'Ürün'], ['finans', 'Finansal Özet'], ['tahsilat', 'Tahsilat (hesap)'], ['alacak', 'Alacak Yaşlandırma'], ['ziyaret', 'Ziyaret']].map(([k, l]) => html`<button class="${RQ.tab === k ? 'on' : ''}" data-act="repTab" data-k="${k}">${l}</button>`)}</div>
     <div id="rep"></div></div>`);
   ['rf', 'rt'].forEach(i => $('#' + i).addEventListener('change', e => { RQ[i === 'rf' ? 'from' : 'to'] = e.target.value; drawRep(); }));
   drawRep();
@@ -4194,6 +4194,7 @@ function repTable(tab, D) {
   const { ts } = D;
   if (tab === 'tahsilat') return repTahsilat(D);
   if (tab === 'ziyaret') return repZiyaret(D);
+  if (tab === 'alacak') return alacakTablo();
   if (tab === 'teklif') return { title: 'Sipariş raporu', cols: ['No', 'Tarih', 'Teslim', 'Müşteri', 'Personel', 'Döviz', 'Adet', 'Genel Toplam', 'Alınan', 'Kalan', 'Durum'], rows: ts.map(({ t, c }) => [t.no, fmtDate(t.tarih), fmtDate(t.teslim), t.cariSnap.unvan, t.personelAd, t.doviz, c.adet, money(c.genel, t.doviz), money(c.pes, t.doviz), money(c.kalan, t.doviz), tkDurum(t)]) };
   if (tab === 'musteri' || tab === 'personel') {
     const g = {}; for (const { t, c } of ts) { const k = tab === 'musteri' ? t.cariSnap.unvan : t.personelAd; const s = g[k] ||= { n: 0, top: {}, pes: {}, kal: {} }; s.n++; addTo(s.top, t.doviz, c.genel); addTo(s.pes, t.doviz, c.pes); addTo(s.kal, t.doviz, c.kalan); }
@@ -4208,6 +4209,8 @@ function repTable(tab, D) {
 }
 function drawRep() {
   const box = $('#rep'); if (!box) return;
+  $('.page > .toolbar')?.classList.toggle('hidden', RQ.tab === 'alacak');   /* alacak: tarih filtresi yok, bugünkü durum */
+  if (RQ.tab === 'alacak') { $('#rrange').textContent = 'Bugünkü durum · teslim tarihine göre'; alacakCiz(box); return; }
   const D = repData(); $('#rrange').textContent = D.rg ? `${fmtDate(D.rg[0])} – ${fmtDate(D.rg[1])}` : 'Tüm zamanlar';
   if (RQ.tab === 'genel') {
     const top = {}, pes = {}, kal = {}; D.ts.forEach(({ t, c }) => { addTo(top, t.doviz, c.genel); addTo(pes, t.doviz, c.pes); addTo(kal, t.doviz, c.kalan); });
@@ -4230,13 +4233,14 @@ function repForExport() {
   if (RQ.tab === 'genel') { const T = repTable('finans', D); T.title = 'Genel bakış (finansal özet)'; return { T, D }; }
   return { T: repTable(RQ.tab, D), D };
 }
-A.repPrint = () => { const { T, D } = repForExport();
+A.repPrint = () => { if (RQ.tab === 'alacak') return alacakPdf(); const { T, D } = repForExport();
   printHTML(html`<div class="rep"><h2>${S.firma.ad} — ${T.title}</h2><p>${D.rg ? `${fmtDate(D.rg[0])} – ${fmtDate(D.rg[1])}` : 'Tüm zamanlar'} · Oluşturma: ${fmtDT(Date.now())}</p><table><thead><tr>${T.cols.map(c => html`<th>${c}</th>`)}</tr></thead><tbody>${T.rows.map(r => html`<tr>${r.map(v => html`<td>${v}</td>`)}</tr>`)}</tbody></table></div>`, pageCss('A4', 'landscape')); };
 let xlsxP = null;
 const loadXLSX = () => xlsxP ||= new Promise((ok, no) => { if (window.XLSX) return ok(window.XLSX); const s = document.createElement('script'); s.src = 'lib/xlsx.full.min.js'; s.onload = () => ok(window.XLSX); s.onerror = () => { xlsxP = null; no(); }; document.head.appendChild(s); });
 const safeCell = v => typeof v === 'string' && /^[=+\-@\t\r]/.test(v) ? "'" + v : v;
 function downloadBlob(blob, name) { const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = name; document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 2000); }
 A.repXls = async () => {
+  if (RQ.tab === 'alacak') return alacakXls();
   const { T } = repForExport(); const name = `PRONTO_${T.title.replace(/\s+/g, '_')}_${todayISO()}`;
   const rows = [T.cols, ...T.rows.map(r => r.map(safeCell))];
   try { const X = await loadXLSX(); const wb = X.utils.book_new(); X.utils.book_append_sheet(wb, X.utils.aoa_to_sheet(rows), 'Rapor'); X.writeFile(wb, name + '.xlsx'); toast('Excel dosyası indirildi'); }
@@ -5255,6 +5259,148 @@ function repZiyaret(D) {
 }
 </script>
 
+<style id="alacak-css">
+/* Alacak Yaşlandırma raporu + menüde acil tahsilat rozeti */
+.al-kp{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:10px;margin-bottom:12px}
+.al-k{position:relative;border:1px solid var(--border);background:var(--surface-2);border-radius:var(--r);padding:10px 12px 10px 15px;min-width:0}
+.al-k:before{content:"";position:absolute;left:0;top:10px;bottom:10px;width:3px;border-radius:3px;background:var(--c)}
+.al-k .l{font-size:12px;color:var(--muted)}.al-k .v{font-size:16px;font-weight:800;margin-top:2px;overflow-wrap:anywhere}.al-k .s{font-size:12px;color:var(--muted)}
+.al-c0{--c:#9fb7d8}.al-c1{--c:var(--ok)}.al-c2{--c:var(--warn)}.al-c3{--c:#e07b3a}.al-c4{--c:var(--err)}
+.al-top{display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;border:1px solid rgba(230,178,42,.35);background:rgba(230,178,42,.08);border-radius:var(--r);padding:10px 14px;margin-bottom:12px}
+.al-top b{font-size:17px}
+.al-t td,.al-t th{text-align:right;white-space:nowrap}.al-t td{max-width:none!important;overflow:visible!important;text-overflow:clip!important}.al-t td:first-child,.al-t th:first-child{text-align:left}
+.al-t tr.al-m{cursor:pointer}.al-t tr.al-m td:first-child{font-weight:700}.al-t .al-ok{display:inline-block;width:14px;color:var(--muted)}
+.al-t tr.al-d td{font-size:12.5px;color:var(--muted);cursor:pointer}.al-t tr.al-d td:first-child{padding-left:30px}
+.al-t td.al-tp{font-weight:700;color:var(--text)}.al-t .al-r{color:var(--err);font-weight:700}.al-t .al-bos{color:var(--muted)}
+.al-not{font-size:12px;color:var(--muted);margin-top:8px}
+@media(max-width:900px){.al-kp{grid-template-columns:repeat(2,minmax(0,1fr))}}
+/* yazdırma */
+#print-root .alr{color:#000;font:9.5pt/1.4 var(--font)}
+#print-root .alr .hd{display:flex;justify-content:space-between;align-items:flex-end;border-bottom:2px solid #E6B22A;padding-bottom:8px;margin-bottom:10px}
+#print-root .alr h2{margin:0;font-size:15pt}#print-root .alr .mt{color:#555;font-size:8.5pt}
+#print-root .alr .pk{display:grid;grid-template-columns:repeat(5,1fr);border:1px solid #ccc;border-radius:5px;margin-bottom:10px}
+#print-root .alr .pk div{padding:6px 7px;border-left:1px solid #ccc;font-size:8.5pt}#print-root .alr .pk div:first-child{border-left:0}#print-root .alr .pk b{display:block;font-size:10pt}
+#print-root .alr table{width:100%;border-collapse:collapse}
+#print-root .alr th,#print-root .alr td{border-bottom:1px solid #ddd;padding:3.5px 5px;font-size:8.5pt;text-align:right}
+#print-root .alr th:first-child,#print-root .alr td:first-child{text-align:left}#print-root .alr th{background:#f1f1f1}
+#print-root .alr tr.m td{font-weight:700;background:#fafafa}#print-root .alr tr.d td:first-child{padding-left:14px}
+#print-root .alr .r{color:#C0392B}#print-root .alr tr{page-break-inside:avoid}
+/* menü rozeti */
+.tah-say{margin-left:auto;background:var(--err);color:#fff;border-radius:10px;padding:1px 7px;font-size:11px;font-weight:800;line-height:1.5;cursor:pointer}
+.side.mini .nav-item .tah-say{position:absolute;top:3px;right:5px;margin:0;padding:0 5px;font-size:10px}
+.cb-it .tah-say{position:absolute;top:3px;left:calc(50% + 6px);margin:0;padding:0 5px;font-size:10px}
+@media(max-width:1024px){.side .nav-item .tah-say{position:absolute;top:3px;right:5px;margin:0;padding:0 5px;font-size:10px}}
+</style>
+<script id="alacak-js">
+/* =====================================================================
+   ALACAK YAŞLANDIRMA (Raporlar sekmesi) + MENÜDE ACİL TAHSİLAT ROZETİ
+   Gecikme TESLİM tarihinden sayılır. Teslim tarihi yoksa: teslim edildiyse sipariş tarihi, değilse "Vadesi gelmedi".
+   Döviz ayrı tutulur (kur yok). Tarih filtresi uygulanmaz: bugünkü durum. Ek istek yok (cihazdaki veri).
+   ===================================================================== */
+const AL_GR = [['v', 'Vadesi gelmedi'], ['g0', '0–30 gün'], ['g1', '31–60 gün'], ['g2', '61–90 gün'], ['g3', '90+ gün']];
+const AL = { acik: new Set() };
+function alacakVeri() {
+  const pm = payMap(), bugun = new Date(todayISO() + 'T12:00:00'), mus = new Map();
+  const kova = {}, say = {}, top = {}; for (const [k] of AL_GR) { kova[k] = {}; say[k] = 0; }
+  let nSip = 0;
+  for (const t of DB.teklif.all()) {
+    if (!t || t.deletedAt || t.tur === 'proforma') continue;
+    const c = calc(t, pm[t.id]); if (!(c.kalan > 0.004)) continue;
+    const d = tkDurum(t); if (d === 'İptal' || d === 'Reddedildi') continue;
+    const teslimEdildi = d === 'Teslim Edildi' || d === 'SSH';
+    const baz = t.teslim || (teslimEdildi ? t.tarih : '');
+    let gun = baz ? Math.round((bugun - new Date(baz + 'T12:00:00')) / 864e5) : null;
+    if (teslimEdildi && gun != null && gun < 0) gun = 0;   /* erken teslim edildiyse vadesi gelmiştir */
+    const k = gun == null || gun < 0 ? 'v' : gun <= 30 ? 'g0' : gun <= 60 ? 'g1' : gun <= 90 ? 'g2' : 'g3';
+    const dv = CURS.includes(t.doviz) ? t.doviz : 'TRY', kal = r2(c.kalan);
+    const key = t.cariId || ('ad:' + (t.cariSnap?.unvan || ''));
+    const m = mus.get(key) || { key, ad: t.cariSnap?.unvan || DB.cari.find(t.cariId)?.unvan || '—', b: { v: {}, g0: {}, g1: {}, g2: {}, g3: {} }, top: {}, eski: null, sip: [] };
+    addTo(m.b[k], dv, kal); addTo(m.top, dv, kal); if (gun != null && gun >= 0 && (m.eski == null || gun > m.eski)) m.eski = gun;
+    m.sip.push({ t, c, gun, k, dv, kal, d }); mus.set(key, m);
+    addTo(kova[k], dv, kal); say[k]++; addTo(top, dv, kal); nSip++;
+  }
+  const L = [...mus.values()];
+  for (const m of L) m.sip.sort((a, b) => (b.gun ?? -1e9) - (a.gun ?? -1e9));
+  L.sort((a, b) => CURS.reduce((x, c) => x || (b.top[c] || 0) - (a.top[c] || 0), 0) || (b.eski ?? -1) - (a.eski ?? -1) || a.ad.localeCompare(b.ad, 'tr'));
+  return { L, kova, say, top, nSip };
+}
+const alPara = o => CURS.some(c => o[c]) ? fmtMulti(o) : '';
+const alGun = g => g == null ? 'Teslim tarihi yok' : g < 0 ? `${-g} gün var` : `${g} gün`;
+function alacakCiz(box) {
+  const V = alacakVeri();
+  if (!V.nSip) { mount(box, html`<div class="empty card"><b>Tahsilat bekleyen sipariş yok</b>Kalan ödemesi olan bütün siparişler burada yaşına göre görünür.</div>`); return; }
+  const hucre = o => alPara(o) ? html`<td>${alPara(o)}</td>` : html`<td class="al-bos">—</td>`;
+  const satirlar = [];
+  for (const m of V.L) {
+    const ac = AL.acik.has(m.key);
+    satirlar.push(html`<tr class="al-m" data-act="alAc" data-k="${m.key}" aria-expanded="${ac ? 'true' : 'false'}"><td><span class="al-ok">${ac ? '▾' : '▸'}</span>${m.ad} <span class="muted sm">(${m.sip.length})</span></td>${AL_GR.map(([k]) => hucre(m.b[k]))}<td class="al-tp">${alPara(m.top)}</td><td class="${m.eski > 90 ? 'al-r' : ''}">${m.eski == null ? '—' : m.eski + ' gün'}</td></tr>`);
+    if (ac) for (const s of m.sip) satirlar.push(html`<tr class="al-d" data-act="openTeklif" data-id="${s.t.id}" title="Siparişi aç"><td>Sipariş ${s.t.no} · teslim ${s.t.teslim ? fmtDate(s.t.teslim) : '—'} · ${s.d}</td>${AL_GR.map(([k]) => k === s.k ? html`<td>${money(s.kal, s.dv)}</td>` : html`<td></td>`)}<td>${money(s.kal, s.dv)}</td><td class="${s.gun > 90 ? 'al-r' : ''}">${alGun(s.gun)}</td></tr>`);
+  }
+  mount(box, html`<div class="al-kp">${AL_GR.map(([k, l], i) => html`<div class="al-k al-c${i}"><div class="l">${l}</div><div class="v">${alPara(V.kova[k]) || money(0)}</div><div class="s">${V.say[k]} sipariş</div></div>`)}</div>
+    <div class="al-top"><span class="muted">Toplam alacak · ${V.nSip} sipariş · ${V.L.length} müşteri</span><b>${alPara(V.top)}</b></div>
+    <div class="tw"><table class="tbl static al-t"><thead><tr><th><div class="thi">Müşteri</div></th>${AL_GR.map(([, l]) => html`<th><div class="thi">${l.replace(' gün', '')}</div></th>`)}<th><div class="thi">Toplam</div></th><th><div class="thi">En eski</div></th></tr></thead><tbody>${satirlar}</tbody></table></div>
+    <div class="al-not">Gecikme teslim tarihinden sayılır. Dövizli alacak kendi dövizinde yazılır (kur yok). Müşteriye tıklayınca siparişleri açılır.</div>`);
+}
+A.alAc = el => { const k = el.dataset.k; AL.acik.has(k) ? AL.acik.delete(k) : AL.acik.add(k); const b = $('#rep'); if (b) alacakCiz(b); };
+function alacakPdf() {
+  const V = alacakVeri(); if (!V.nSip) return toast('Tahsilat bekleyen sipariş yok');
+  const rows = [];
+  for (const m of V.L) {
+    rows.push(html`<tr class="m"><td>${m.ad}</td><td></td><td></td><td></td><td>${alPara(m.top)}</td><td class="${m.eski > 90 ? 'r' : ''}">${m.eski == null ? '—' : m.eski}</td></tr>`);
+    for (const s of m.sip) rows.push(html`<tr class="d"><td>Sipariş ${s.t.no}</td><td>${s.t.teslim ? fmtDate(s.t.teslim) : '—'}</td><td>${money(s.c.genel, s.dv)}</td><td>${money(s.c.pes, s.dv)}</td><td>${money(s.kal, s.dv)}</td><td class="${s.gun > 90 ? 'r' : ''}">${s.gun == null || s.gun < 0 ? '—' : s.gun}</td></tr>`);
+  }
+  printHTML(html`<div class="alr"><div class="hd"><div><h2>Alacak Yaşlandırma Raporu</h2><div class="mt">${S.firma.ad} · Teslim tarihine göre · ${fmtDate(todayISO())} · Oluşturma: ${fmtDT(Date.now())}</div></div><div style="text-align:right"><div class="mt">Toplam alacak · ${V.nSip} sipariş</div><b style="font-size:12pt">${alPara(V.top)}</b></div></div>
+    <div class="pk">${AL_GR.map(([k, l]) => html`<div>${l}<b class="${k === 'g3' && V.say[k] ? 'r' : ''}">${alPara(V.kova[k]) || money(0)}</b>${V.say[k]} sipariş</div>`)}</div>
+    <table><thead><tr><th>Müşteri / Sipariş</th><th>Teslim</th><th>Tutar</th><th>Ödenen</th><th>Kalan</th><th>Gün</th></tr></thead><tbody>${rows}</tbody></table></div>`, pageCss('A4', 'portrait'));
+}
+async function alacakXls() {
+  const V = alacakVeri(); if (!V.nSip) return toast('Tahsilat bekleyen sipariş yok');
+  const sayi = v => v ? r2(v) : '';
+  const ozet = [['Müşteri', 'Döviz', ...AL_GR.map(([, l]) => l), 'Toplam', 'En eski (gün)']];
+  for (const m of V.L) for (const dv of CURS) if (m.top[dv]) ozet.push([safeCell(m.ad), dv, ...AL_GR.map(([k]) => sayi(m.b[k][dv])), r2(m.top[dv]), m.eski ?? '']);
+  for (const dv of CURS) if (V.top[dv]) ozet.push([`TOPLAM (${dv})`, dv, ...AL_GR.map(([k]) => sayi(V.kova[k][dv])), r2(V.top[dv]), '']);
+  const det = [['Müşteri', 'Sipariş No', 'Sipariş Tarihi', 'Teslim Tarihi', 'Durum', 'Döviz', 'Tutar', 'Ödenen', 'Kalan', 'Gün', 'Grup']];
+  for (const m of V.L) for (const s of m.sip) det.push([safeCell(m.ad), safeCell(String(s.t.no ?? '')), fmtDate(s.t.tarih), s.t.teslim ? fmtDate(s.t.teslim) : '', safeCell(s.d), s.dv, r2(s.c.genel), r2(s.c.pes), s.kal, s.gun == null || s.gun < 0 ? '' : s.gun, AL_GR.find(([k]) => k === s.k)[1]]);
+  const name = `PRONTO_Alacak_Yaslandirma_${todayISO()}`;
+  try {
+    const X = await loadXLSX(), wb = X.utils.book_new();
+    const s1 = X.utils.aoa_to_sheet(ozet), s2 = X.utils.aoa_to_sheet(det);
+    s1['!cols'] = [{ wch: 32 }, { wch: 7 }, ...AL_GR.map(() => ({ wch: 14 })), { wch: 14 }, { wch: 13 }];
+    s2['!cols'] = [{ wch: 32 }, { wch: 11 }, { wch: 13 }, { wch: 13 }, { wch: 15 }, { wch: 7 }, { wch: 13 }, { wch: 13 }, { wch: 13 }, { wch: 7 }, { wch: 15 }];
+    X.utils.book_append_sheet(wb, s1, 'Müşteri özeti'); X.utils.book_append_sheet(wb, s2, 'Sipariş detayı');
+    X.writeFile(wb, name + '.xlsx'); toast('Excel dosyası indirildi');
+  } catch { downloadBlob(new Blob(['﻿' + det.map(r => r.map(v => `"${String(v).replace(/"/g, '""')}"`).join(';')).join('\r\n')], { type: 'text/csv;charset=utf-8' }), name + '.csv'); toast('Excel uyumlu CSV indirildi'); }
+}
+function alacakTablo() {   /* genel dışa aktarma yolu için düz tablo */
+  const V = alacakVeri();
+  return { title: 'Alacak yaşlandırma', cols: ['Müşteri', ...AL_GR.map(([, l]) => l), 'Toplam', 'En eski (gün)'], rows: V.L.map(m => [m.ad, ...AL_GR.map(([k]) => alPara(m.b[k]) || '—'), alPara(m.top), m.eski ?? '—']) };
+}
+
+/* ---------- Menüde acil tahsilat rozeti (Siparişler) ----------
+   Sayılan: kalanı olan ve teslim edilmiş / teslim tarihi geçmiş / teslime 7 gün ya da az kalmış siparişler (tahDurum kırmızı + turuncu).
+   Veri değişmedikçe yeniden hesaplanmaz. */
+let _tahM = { t: null, o: null, g: '', n: 0 };
+function tahAcilSay() {
+  const T = DB.teklif.all(), O = DB.odeme.all(), g = todayISO();
+  if (_tahM.t === T && _tahM.o === O && _tahM.g === g) return _tahM.n;
+  const pm = payMap(); let n = 0;
+  for (const t of T) { if (!t || t.deletedAt || t.tur === 'proforma') continue; const d = tahDurum(t, calc(t, pm[t.id])); if (d && d.k) n++; }
+  _tahM = { t: T, o: O, g, n }; return n;
+}
+function tahSayCiz() {
+  let n; try { n = tahAcilSay(); } catch (_) { return; }
+  document.querySelectorAll('.nav-item[data-v="teklifler"], .cb-it[data-v="teklifler"]').forEach(el => {
+    let b = el.querySelector('.tah-say'); if (!b) { b = document.createElement('b'); b.className = 'tah-say'; el.appendChild(b); }
+    const y = n > 99 ? '99+' : String(n); if (b.textContent !== y) b.textContent = y; b.hidden = !n; b.title = `${n} sipariş tahsilat bekliyor (tıklayın: listele)`;
+  });
+}
+/* rozete tıklanınca Siparişler "Tahsilat bekleyen" filtresiyle açılır */
+document.addEventListener('click', e => { if (e.target.closest && e.target.closest('.tah-say')) { LS.f.tahsilat = '1'; LS.limit = 20; } }, true);
+const _tahMarkNav = markNav;
+markNav = function () { const r = _tahMarkNav.apply(this, arguments); try { tahSayCiz(); } catch (_) {} return r; };
+setInterval(() => { try { tahSayCiz(); } catch (_) {} }, 5000);
+setTimeout(() => { try { tahSayCiz(); } catch (_) {} }, 900);
+</script>
 <script id="akilli-pencere-js">
 /* ===== akilli: AKILLI PENCERE =====
    Pencere içeriğine göre genişler: sığmayan tablo, yana taşan kutu, tek satırda kesilen yazı ve

@@ -4156,7 +4156,7 @@ VIEWS.raporlar = main => {
       <div class="ph-act"><button class="btn" data-act="repXls">${I('xls')} Excel</button><button class="btn" data-act="repPrint">${I('print')} PDF / Yazdır</button></div></div>
     <div class="toolbar"><div class="chips">${[['', 'Tümü'], ...Object.entries(TARIH_L)].map(([k, l]) => html`<button class="chip ${RQ.p === k ? 'on' : ''}" data-act="repP" data-k="${k}">${l}</button>`)}</div>
       <div class="${RQ.p === 'ozel' ? '' : 'hidden'}" style="display:flex;gap:8px"><input type="date" class="inp" id="rf" value="${RQ.from}" style="width:auto"><input type="date" class="inp" id="rt" value="${RQ.to}" style="width:auto"></div></div>
-    <div class="tabs rep-tabs">${[['genel', 'Genel Bakış'], ['teklif', 'Sipariş'], ['musteri', 'Müşteri'], ['personel', 'Personel'], ['urun', 'Ürün'], ['finans', 'Finansal Özet'], ['tahsilat', 'Tahsilat (hesap)'], ['alacak', 'Alacak Yaşlandırma'], ['ziyaret', 'Ziyaret']].map(([k, l]) => html`<button class="${RQ.tab === k ? 'on' : ''}" data-act="repTab" data-k="${k}">${l}</button>`)}</div>
+    <div class="tabs rep-tabs">${[['genel', 'Genel Bakış'], ['teklif', 'Sipariş'], ['musteri', 'Müşteri'], ['personel', 'Personel'], ['urun', 'Ürün'], ['finans', 'Finansal Özet'], ['tahsilat', 'Tahsilat (hesap)'], ['alacak', 'Bekleyen Tahsilatlar'], ['ziyaret', 'Ziyaret']].map(([k, l]) => html`<button class="${RQ.tab === k ? 'on' : ''}" data-act="repTab" data-k="${k}">${l}</button>`)}</div>
     <div id="rep"></div></div>`);
   ['rf', 'rt'].forEach(i => $('#' + i).addEventListener('change', e => { RQ[i === 'rf' ? 'from' : 'to'] = e.target.value; drawRep(); }));
   drawRep();
@@ -5259,7 +5259,7 @@ function repZiyaret(D) {
 </script>
 
 <style id="alacak-css">
-/* Alacak Yaşlandırma raporu + menüde acil tahsilat rozeti */
+/* Bekleyen Tahsilatlar raporu + menüde acil tahsilat rozeti */
 .al-kp{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:10px;margin-bottom:12px}
 .al-k{position:relative;border:1px solid var(--border);background:var(--surface-2);border-radius:var(--r);padding:10px 12px 10px 15px;min-width:0}
 .al-k:before{content:"";position:absolute;left:0;top:10px;bottom:10px;width:3px;border-radius:3px;background:var(--c)}
@@ -5299,7 +5299,7 @@ function repZiyaret(D) {
 </style>
 <script id="alacak-js">
 /* =====================================================================
-   ALACAK YAŞLANDIRMA (Raporlar sekmesi) + MENÜDE ACİL TAHSİLAT ROZETİ
+   BEKLEYEN TAHSİLATLAR (Raporlar sekmesi) + MENÜDE ACİL TAHSİLAT ROZETİ
    Gecikme TESLİM tarihinden sayılır. Teslim tarihi yoksa: teslim edildiyse sipariş tarihi, değilse "Vadesi gelmedi".
    Döviz ayrı tutulur (kur yok). Tarih filtresi uygulanmaz: bugünkü durum. Ek istek yok (cihazdaki veri).
    ===================================================================== */
@@ -5354,7 +5354,7 @@ function alacakHTML(V) {
     rows.push(html`<tr class="m"><td>${m.ad}</td><td></td><td></td><td></td><td>${alPara(m.top)}</td><td class="${m.eski > 90 ? 'r' : ''}">${m.eski == null ? '—' : m.eski}</td></tr>`);
     for (const s of m.sip) rows.push(html`<tr class="d"><td>Sipariş ${s.t.no}</td><td>${s.t.teslim ? fmtDate(s.t.teslim) : '—'}</td><td>${money(s.c.genel, s.dv)}</td><td>${money(s.c.pes, s.dv)}</td><td>${money(s.kal, s.dv)}</td><td class="${s.gun > 90 ? 'r' : ''}">${s.gun == null || s.gun < 0 ? '—' : s.gun}</td></tr>`);
   }
-  return html`<div class="alr"><div class="hd"><div><h2>Alacak Yaşlandırma Raporu</h2><div class="mt">${S.firma.ad} · Teslim tarihine göre · ${fmtDate(todayISO())} · Oluşturma: ${fmtDT(Date.now())}</div></div><div style="text-align:right"><div class="mt">Toplam alacak · ${V.nSip} sipariş</div><b style="font-size:12pt">${alPara(V.top)}</b></div></div>
+  return html`<div class="alr"><div class="hd"><div><h2>Bekleyen Tahsilatlar Raporu</h2><div class="mt">${S.firma.ad} · Teslim tarihine göre · ${fmtDate(todayISO())} · Oluşturma: ${fmtDT(Date.now())}</div></div><div style="text-align:right"><div class="mt">Toplam alacak · ${V.nSip} sipariş</div><b style="font-size:12pt">${alPara(V.top)}</b></div></div>
     <div class="pk">${AL_GR.map(([k, l]) => html`<div>${l}<b class="${k === 'g3' && V.say[k] ? 'r' : ''}">${alPara(V.kova[k]) || money(0)}</b>${V.say[k]} sipariş</div>`)}</div>
     <table><thead><tr><th>Müşteri / Sipariş</th><th>Teslim</th><th>Tutar</th><th>Ödenen</th><th>Kalan</th><th>Gün</th></tr></thead><tbody>${rows}</tbody></table></div>`;
 }
@@ -5367,7 +5367,7 @@ function alacakPm(V) {
     for (const x of m.sip) body.push([{ text: 'Sipariş ' + x.t.no, margin: [8, 0, 0, 0] }, { text: x.t.teslim ? fmtDate(x.t.teslim) : '—', alignment: 'right' }, { text: money(x.c.genel, x.dv), alignment: 'right' }, { text: money(x.c.pes, x.dv), alignment: 'right' }, { text: money(x.kal, x.dv), alignment: 'right' }, { text: x.gun == null || x.gun < 0 ? '—' : String(x.gun), alignment: 'right', color: x.gun > 90 ? R : undefined }]);
   }
   return [
-    { columns: [{ width: '*', stack: [{ text: 'Alacak Yaşlandırma Raporu', fontSize: 14, bold: true }, { text: `${S.firma.ad || ''} · Teslim tarihine göre · ${fmtDate(todayISO())} · Oluşturma: ${fmtDT(Date.now())}`, color: MUT, fontSize: 7.5, margin: [0, 2, 0, 0] }] },
+    { columns: [{ width: '*', stack: [{ text: 'Bekleyen Tahsilatlar Raporu', fontSize: 14, bold: true }, { text: `${S.firma.ad || ''} · Teslim tarihine göre · ${fmtDate(todayISO())} · Oluşturma: ${fmtDT(Date.now())}`, color: MUT, fontSize: 7.5, margin: [0, 2, 0, 0] }] },
       { width: 'auto', alignment: 'right', stack: [{ text: `Toplam alacak · ${V.nSip} sipariş`, color: MUT, fontSize: 7.5 }, { text: alPara(V.top), bold: true, fontSize: 11 }] }], margin: [0, 0, 0, 6] },
     { canvas: [{ type: 'line', x1: 0, y1: 0, x2: 527, y2: 0, lineWidth: 1.5, lineColor: '#E6B22A' }], margin: [0, 0, 0, 8] },
     { table: { widths: ['*', '*', '*', '*', '*'], body: [AL_GR.map(([k, l]) => ({ stack: [{ text: l, color: MUT, fontSize: 7.5 }, { text: alPara(V.kova[k]) || money(0), bold: true, fontSize: 9, color: k === 'g3' && V.say[k] ? R : undefined }, { text: V.say[k] + ' sipariş', color: MUT, fontSize: 7.5 }] }))] },
@@ -5383,7 +5383,7 @@ async function alacakXls() {
   for (const dv of CURS) if (V.top[dv]) ozet.push([`TOPLAM (${dv})`, dv, ...AL_GR.map(([k]) => sayi(V.kova[k][dv])), r2(V.top[dv]), '']);
   const det = [['Müşteri', 'Sipariş No', 'Sipariş Tarihi', 'Teslim Tarihi', 'Durum', 'Döviz', 'Tutar', 'Ödenen', 'Kalan', 'Gün', 'Grup']];
   for (const m of V.L) for (const s of m.sip) det.push([safeCell(m.ad), safeCell(String(s.t.no ?? '')), fmtDate(s.t.tarih), s.t.teslim ? fmtDate(s.t.teslim) : '', safeCell(s.d), s.dv, r2(s.c.genel), r2(s.c.pes), s.kal, s.gun == null || s.gun < 0 ? '' : s.gun, AL_GR.find(([k]) => k === s.k)[1]]);
-  const name = `PRONTO_Alacak_Yaslandirma_${todayISO()}`;
+  const name = `PRONTO_Bekleyen_Tahsilatlar_${todayISO()}`;
   try {
     const X = await loadXLSX(), wb = X.utils.book_new();
     const s1 = X.utils.aoa_to_sheet(ozet), s2 = X.utils.aoa_to_sheet(det);
@@ -5399,7 +5399,7 @@ const repFirma = () => [S.firma.ad, S.firma.tel, S.firma.adres, S.firma.eposta].
 function repBelge() {
   if (RQ.tab === 'alacak') {
     const V = alacakVeri(); if (!V.nSip) return null;
-    return { ad: 'Alacak Yaslandirma', baslik: 'Alacak Yaşlandırma', alt: `Teslim tarihine göre · ${fmtDate(todayISO())}`, yatay: false, icerik: () => alacakHTML(V), pm: () => alacakPm(V) };
+    return { ad: 'Bekleyen Tahsilatlar', baslik: 'Bekleyen Tahsilatlar', alt: `Teslim tarihine göre · ${fmtDate(todayISO())}`, yatay: false, icerik: () => alacakHTML(V), pm: () => alacakPm(V) };
   }
   const { T, D } = repForExport(); if (!T.rows.length) return null;
   const alt = `${D.rg ? `${fmtDate(D.rg[0])} – ${fmtDate(D.rg[1])}` : 'Tüm zamanlar'} · Oluşturma: ${fmtDT(Date.now())}`;
@@ -5465,7 +5465,7 @@ async function repPdfKaydet(B) {
 }
 function alacakTablo() {   /* genel dışa aktarma yolu için düz tablo */
   const V = alacakVeri();
-  return { title: 'Alacak yaşlandırma', cols: ['Müşteri', ...AL_GR.map(([, l]) => l), 'Toplam', 'En eski (gün)'], rows: V.L.map(m => [m.ad, ...AL_GR.map(([k]) => alPara(m.b[k]) || '—'), alPara(m.top), m.eski ?? '—']) };
+  return { title: 'Bekleyen tahsilatlar', cols: ['Müşteri', ...AL_GR.map(([, l]) => l), 'Toplam', 'En eski (gün)'], rows: V.L.map(m => [m.ad, ...AL_GR.map(([k]) => alPara(m.b[k]) || '—'), alPara(m.top), m.eski ?? '—']) };
 }
 
 /* ---------- Menüde acil tahsilat rozeti (Siparişler) ----------

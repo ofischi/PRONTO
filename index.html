@@ -4233,8 +4233,7 @@ function repForExport() {
   if (RQ.tab === 'genel') { const T = repTable('finans', D); T.title = 'Genel bakış (finansal özet)'; return { T, D }; }
   return { T: repTable(RQ.tab, D), D };
 }
-A.repPrint = () => { if (RQ.tab === 'alacak') return alacakPdf(); const { T, D } = repForExport();
-  printHTML(html`<div class="rep"><h2>${S.firma.ad} — ${T.title}</h2><p>${D.rg ? `${fmtDate(D.rg[0])} – ${fmtDate(D.rg[1])}` : 'Tüm zamanlar'} · Oluşturma: ${fmtDT(Date.now())}</p><table><thead><tr>${T.cols.map(c => html`<th>${c}</th>`)}</tr></thead><tbody>${T.rows.map(r => html`<tr>${r.map(v => html`<td>${v}</td>`)}</tr>`)}</tbody></table></div>`, pageCss('A4', 'landscape')); };
+A.repPrint = () => repOnizle();   /* ön izleme penceresi (PDF kaydet / Yazdır): alacak-js içinde */
 let xlsxP = null;
 const loadXLSX = () => xlsxP ||= new Promise((ok, no) => { if (window.XLSX) return ok(window.XLSX); const s = document.createElement('script'); s.src = 'lib/xlsx.full.min.js'; s.onload = () => ok(window.XLSX); s.onerror = () => { xlsxP = null; no(); }; document.head.appendChild(s); });
 const safeCell = v => typeof v === 'string' && /^[=+\-@\t\r]/.test(v) ? "'" + v : v;
@@ -5275,17 +5274,24 @@ function repZiyaret(D) {
 .al-not{font-size:12px;color:var(--muted);margin-top:8px}
 @media(max-width:900px){.al-kp{grid-template-columns:repeat(2,minmax(0,1fr))}}
 /* yazdırma */
-#print-root .alr{color:#000;font:9.5pt/1.4 var(--font)}
-#print-root .alr .hd{display:flex;justify-content:space-between;align-items:flex-end;border-bottom:2px solid #E6B22A;padding-bottom:8px;margin-bottom:10px}
-#print-root .alr h2{margin:0;font-size:15pt}#print-root .alr .mt{color:#555;font-size:8.5pt}
-#print-root .alr .pk{display:grid;grid-template-columns:repeat(5,1fr);border:1px solid #ccc;border-radius:5px;margin-bottom:10px}
-#print-root .alr .pk div{padding:6px 7px;border-left:1px solid #ccc;font-size:8.5pt}#print-root .alr .pk div:first-child{border-left:0}#print-root .alr .pk b{display:block;font-size:10pt}
-#print-root .alr table{width:100%;border-collapse:collapse}
-#print-root .alr th,#print-root .alr td{border-bottom:1px solid #ddd;padding:3.5px 5px;font-size:8.5pt;text-align:right}
-#print-root .alr th:first-child,#print-root .alr td:first-child{text-align:left}#print-root .alr th{background:#f1f1f1}
-#print-root .alr tr.m td{font-weight:700;background:#fafafa}#print-root .alr tr.d td:first-child{padding-left:14px}
-#print-root .alr .r{color:#C0392B}#print-root .alr tr{page-break-inside:avoid}
+:is(#print-root,.rp-sayfa) .alr{color:#000;font:9.5pt/1.4 var(--font)}
+:is(#print-root,.rp-sayfa) .alr .hd{display:flex;justify-content:space-between;align-items:flex-end;border-bottom:2px solid #E6B22A;padding-bottom:8px;margin-bottom:10px}
+:is(#print-root,.rp-sayfa) .alr h2{margin:0;font-size:15pt}:is(#print-root,.rp-sayfa) .alr .mt{color:#555;font-size:8.5pt}
+:is(#print-root,.rp-sayfa) .alr .pk{display:grid;grid-template-columns:repeat(5,1fr);border:1px solid #ccc;border-radius:5px;margin-bottom:10px}
+:is(#print-root,.rp-sayfa) .alr .pk div{padding:6px 7px;border-left:1px solid #ccc;font-size:8.5pt}:is(#print-root,.rp-sayfa) .alr .pk div:first-child{border-left:0}:is(#print-root,.rp-sayfa) .alr .pk b{display:block;font-size:10pt}
+:is(#print-root,.rp-sayfa) .alr table{width:100%;border-collapse:collapse}
+:is(#print-root,.rp-sayfa) .alr th,:is(#print-root,.rp-sayfa) .alr td{border-bottom:1px solid #ddd;padding:3.5px 5px;font-size:8.5pt;text-align:right}
+:is(#print-root,.rp-sayfa) .alr th:first-child,:is(#print-root,.rp-sayfa) .alr td:first-child{text-align:left}:is(#print-root,.rp-sayfa) .alr th{background:#f1f1f1}
+:is(#print-root,.rp-sayfa) .alr tr.m td{font-weight:700;background:#fafafa}:is(#print-root,.rp-sayfa) .alr tr.d td:first-child{padding-left:14px}
+:is(#print-root,.rp-sayfa) .alr .r{color:#C0392B}:is(#print-root,.rp-sayfa) .alr tr{page-break-inside:avoid}
 /* menü rozeti */
+/* rapor ön izleme penceresi (sayfa her zaman beyaz) */
+.pdf-zoom>.rp-sayfa{transform-origin:top left;position:absolute;left:0;top:0}
+.rp-sayfa{background:#fff;color:#000;width:210mm;min-height:297mm;padding:12mm 12mm 22mm;box-shadow:0 10px 40px rgba(0,0,0,.35);position:relative;font:10pt/1.4 var(--font)}
+.rp-sayfa.yatay{width:297mm;min-height:210mm}
+.rp-alt{position:absolute;left:12mm;right:12mm;bottom:8mm;border-top:1px solid #ddd;padding-top:4px;font-size:8pt;color:#4a4f5a}
+.rp-sayfa .rep{color:#000;font:10pt/1.4 var(--font)}.rp-sayfa .rep h2{margin:0 0 4px;font-size:15pt}.rp-sayfa .rep p{margin:0 0 10px;color:#555;font-size:9pt}
+.rp-sayfa .rep table{width:100%;border-collapse:collapse}.rp-sayfa .rep th,.rp-sayfa .rep td{border-bottom:1px solid #ccc;padding:4px 6px;text-align:left;font-size:9pt}.rp-sayfa .rep th{background:#eee}
 .tah-say{margin-left:auto;background:var(--err);color:#fff;border-radius:10px;padding:1px 7px;font-size:11px;font-weight:800;line-height:1.5;cursor:pointer}
 .side.mini .nav-item .tah-say{position:absolute;top:3px;right:5px;margin:0;padding:0 5px;font-size:10px}
 .cb-it .tah-say{position:absolute;top:3px;left:calc(50% + 6px);margin:0;padding:0 5px;font-size:10px}
@@ -5342,16 +5348,32 @@ function alacakCiz(box) {
     <div class="al-not">Gecikme teslim tarihinden sayılır. Dövizli alacak kendi dövizinde yazılır (kur yok). Müşteriye tıklayınca siparişleri açılır.</div>`);
 }
 A.alAc = el => { const k = el.dataset.k; AL.acik.has(k) ? AL.acik.delete(k) : AL.acik.add(k); const b = $('#rep'); if (b) alacakCiz(b); };
-function alacakPdf() {
-  const V = alacakVeri(); if (!V.nSip) return toast('Tahsilat bekleyen sipariş yok');
+function alacakHTML(V) {
   const rows = [];
   for (const m of V.L) {
     rows.push(html`<tr class="m"><td>${m.ad}</td><td></td><td></td><td></td><td>${alPara(m.top)}</td><td class="${m.eski > 90 ? 'r' : ''}">${m.eski == null ? '—' : m.eski}</td></tr>`);
     for (const s of m.sip) rows.push(html`<tr class="d"><td>Sipariş ${s.t.no}</td><td>${s.t.teslim ? fmtDate(s.t.teslim) : '—'}</td><td>${money(s.c.genel, s.dv)}</td><td>${money(s.c.pes, s.dv)}</td><td>${money(s.kal, s.dv)}</td><td class="${s.gun > 90 ? 'r' : ''}">${s.gun == null || s.gun < 0 ? '—' : s.gun}</td></tr>`);
   }
-  printHTML(html`<div class="alr"><div class="hd"><div><h2>Alacak Yaşlandırma Raporu</h2><div class="mt">${S.firma.ad} · Teslim tarihine göre · ${fmtDate(todayISO())} · Oluşturma: ${fmtDT(Date.now())}</div></div><div style="text-align:right"><div class="mt">Toplam alacak · ${V.nSip} sipariş</div><b style="font-size:12pt">${alPara(V.top)}</b></div></div>
+  return html`<div class="alr"><div class="hd"><div><h2>Alacak Yaşlandırma Raporu</h2><div class="mt">${S.firma.ad} · Teslim tarihine göre · ${fmtDate(todayISO())} · Oluşturma: ${fmtDT(Date.now())}</div></div><div style="text-align:right"><div class="mt">Toplam alacak · ${V.nSip} sipariş</div><b style="font-size:12pt">${alPara(V.top)}</b></div></div>
     <div class="pk">${AL_GR.map(([k, l]) => html`<div>${l}<b class="${k === 'g3' && V.say[k] ? 'r' : ''}">${alPara(V.kova[k]) || money(0)}</b>${V.say[k]} sipariş</div>`)}</div>
-    <table><thead><tr><th>Müşteri / Sipariş</th><th>Teslim</th><th>Tutar</th><th>Ödenen</th><th>Kalan</th><th>Gün</th></tr></thead><tbody>${rows}</tbody></table></div>`, pageCss('A4', 'portrait'));
+    <table><thead><tr><th>Müşteri / Sipariş</th><th>Teslim</th><th>Tutar</th><th>Ödenen</th><th>Kalan</th><th>Gün</th></tr></thead><tbody>${rows}</tbody></table></div>`;
+}
+/* pdfmake (tarayıcı / telefon) için aynı rapor */
+function alacakPm(V) {
+  const R = '#C0392B', MUT = '#6b707c', th = t => ({ text: t, bold: true, fillColor: '#f1f1f1', alignment: t === 'Müşteri / Sipariş' ? 'left' : 'right' });
+  const body = [['Müşteri / Sipariş', 'Teslim', 'Tutar', 'Ödenen', 'Kalan', 'Gün'].map(th)];
+  for (const m of V.L) {
+    body.push([{ text: m.ad, bold: true }, '', '', '', { text: alPara(m.top), bold: true, alignment: 'right' }, { text: m.eski == null ? '—' : String(m.eski), bold: true, alignment: 'right', color: m.eski > 90 ? R : undefined }].map(c => typeof c === 'string' ? { text: c } : c).map(c => ({ ...c, fillColor: '#fafafa' })));
+    for (const x of m.sip) body.push([{ text: 'Sipariş ' + x.t.no, margin: [8, 0, 0, 0] }, { text: x.t.teslim ? fmtDate(x.t.teslim) : '—', alignment: 'right' }, { text: money(x.c.genel, x.dv), alignment: 'right' }, { text: money(x.c.pes, x.dv), alignment: 'right' }, { text: money(x.kal, x.dv), alignment: 'right' }, { text: x.gun == null || x.gun < 0 ? '—' : String(x.gun), alignment: 'right', color: x.gun > 90 ? R : undefined }]);
+  }
+  return [
+    { columns: [{ width: '*', stack: [{ text: 'Alacak Yaşlandırma Raporu', fontSize: 14, bold: true }, { text: `${S.firma.ad || ''} · Teslim tarihine göre · ${fmtDate(todayISO())} · Oluşturma: ${fmtDT(Date.now())}`, color: MUT, fontSize: 7.5, margin: [0, 2, 0, 0] }] },
+      { width: 'auto', alignment: 'right', stack: [{ text: `Toplam alacak · ${V.nSip} sipariş`, color: MUT, fontSize: 7.5 }, { text: alPara(V.top), bold: true, fontSize: 11 }] }], margin: [0, 0, 0, 6] },
+    { canvas: [{ type: 'line', x1: 0, y1: 0, x2: 527, y2: 0, lineWidth: 1.5, lineColor: '#E6B22A' }], margin: [0, 0, 0, 8] },
+    { table: { widths: ['*', '*', '*', '*', '*'], body: [AL_GR.map(([k, l]) => ({ stack: [{ text: l, color: MUT, fontSize: 7.5 }, { text: alPara(V.kova[k]) || money(0), bold: true, fontSize: 9, color: k === 'g3' && V.say[k] ? R : undefined }, { text: V.say[k] + ' sipariş', color: MUT, fontSize: 7.5 }] }))] },
+      layout: { hLineWidth: () => 0.6, vLineWidth: () => 0.6, hLineColor: () => '#cccccc', vLineColor: () => '#cccccc', paddingLeft: () => 6, paddingRight: () => 6, paddingTop: () => 5, paddingBottom: () => 5 }, margin: [0, 0, 0, 10] },
+    { table: { headerRows: 1, dontBreakRows: true, widths: ['*', 58, 72, 72, 78, 28], body }, layout: { hLineWidth: (i) => i === 0 ? 0 : 0.5, vLineWidth: () => 0, hLineColor: () => '#dddddd', paddingTop: () => 3, paddingBottom: () => 3 } }
+  ];
 }
 async function alacakXls() {
   const V = alacakVeri(); if (!V.nSip) return toast('Tahsilat bekleyen sipariş yok');
@@ -5370,6 +5392,76 @@ async function alacakXls() {
     X.utils.book_append_sheet(wb, s1, 'Müşteri özeti'); X.utils.book_append_sheet(wb, s2, 'Sipariş detayı');
     X.writeFile(wb, name + '.xlsx'); toast('Excel dosyası indirildi');
   } catch { downloadBlob(new Blob(['﻿' + det.map(r => r.map(v => `"${String(v).replace(/"/g, '""')}"`).join(';')).join('\r\n')], { type: 'text/csv;charset=utf-8' }), name + '.csv'); toast('Excel uyumlu CSV indirildi'); }
+}
+/* ---------- Rapor ön izleme penceresi (bütün rapor sekmeleri) ----------
+   Sayfa birebir gösterilir. PDF: Windows programında gerçek PDF (kaydedilecek yer sorulur), tarayıcı/telefonda pdfmake ile indirilir. Yazdır: yazıcı penceresi. */
+const repFirma = () => [S.firma.ad, S.firma.tel, S.firma.adres, S.firma.eposta].filter(Boolean).join('  |  ');
+function repBelge() {
+  if (RQ.tab === 'alacak') {
+    const V = alacakVeri(); if (!V.nSip) return null;
+    return { ad: 'Alacak Yaslandirma', baslik: 'Alacak Yaşlandırma', alt: `Teslim tarihine göre · ${fmtDate(todayISO())}`, yatay: false, icerik: () => alacakHTML(V), pm: () => alacakPm(V) };
+  }
+  const { T, D } = repForExport(); if (!T.rows.length) return null;
+  const alt = `${D.rg ? `${fmtDate(D.rg[0])} – ${fmtDate(D.rg[1])}` : 'Tüm zamanlar'} · Oluşturma: ${fmtDT(Date.now())}`;
+  return { ad: T.title, baslik: T.title, alt, yatay: true,
+    icerik: () => html`<div class="rep"><h2>${S.firma.ad} — ${T.title}</h2><p>${alt}</p><table><thead><tr>${T.cols.map(c => html`<th>${c}</th>`)}</tr></thead><tbody>${T.rows.map(r => html`<tr>${r.map(v => html`<td>${v}</td>`)}</tr>`)}</tbody></table></div>`,
+    pm: () => [{ text: `${S.firma.ad || ''} — ${T.title}`, fontSize: 13, bold: true }, { text: alt, color: '#6b707c', fontSize: 7.5, margin: [0, 2, 0, 10] },
+      { table: { headerRows: 1, dontBreakRows: true, widths: T.cols.map(() => '*'), body: [T.cols.map(c => ({ text: c, bold: true, fillColor: '#eeeeee' })), ...T.rows.map(r => r.map(v => ({ text: String(v ?? '') })))] },
+        layout: { hLineWidth: (i) => i === 0 ? 0 : 0.5, vLineWidth: () => 0, hLineColor: () => '#cccccc', paddingTop: () => 3, paddingBottom: () => 3 } }] };
+}
+function repOnizle() {
+  const B = repBelge(); if (!B) return toast(RQ.tab === 'alacak' ? 'Tahsilat bekleyen sipariş yok' : 'Seçilen tarih aralığında kayıt yok');
+  if (!desktop()) tkEnsurePdfmake().catch(() => {});
+  let zoom = 1;
+  modal({ cls: 'pdf-ov', title: null, body: '', onMount: m => {
+    const box = $('.mdl', m.el); box.classList.add('lg');
+    mount(box, html`<div class="pdf-h"><div class="meta"><div style="min-width:0"><div class="b">${B.baslik}</div><div class="muted sm" style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${B.alt}</div></div></div>
+      <button class="btn icon sm" data-z="-1" aria-label="Uzaklaştır">${I('zout')}</button><button class="btn icon sm" data-z="1" aria-label="Yakınlaştır">${I('zin')}</button>
+      <button class="btn sm" data-dl title="PDF olarak kaydet">${I('pdf')}<span class="bl"> PDF</span></button><button class="btn sm" data-print title="Yazdır">${I('print')}<span class="bl"> Yazdır</span></button>
+      <button class="btn ghost icon sm" data-x aria-label="Kapat">${I('x')}</button></div>
+      <div class="pdf-stage" data-stage><div class="pdf-zoom" data-zoom><div class="rp-sayfa ${B.yatay ? 'yatay' : ''}">${B.icerik()}<div class="rp-alt">${repFirma()}</div></div></div></div>`);
+    const apply = () => { const z = m.$('[data-zoom]'), d = m.$('.rp-sayfa'); if (!d) return; d.style.transform = `scale(${zoom})`; z.style.width = (d.offsetWidth * zoom) + 'px'; z.style.height = (d.offsetHeight * zoom) + 'px'; };
+    const setZoom = z => { zoom = Math.min(2.5, Math.max(.25, z)); apply(); };
+    { const st = m.$('[data-stage]'), d = m.$('.rp-sayfa'), cs = getComputedStyle(st), w = st.clientWidth - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight); zoom = Math.min(1, Math.max(.25, w / d.offsetWidth)); apply(); }
+    const st = m.$('[data-stage]');
+    st.addEventListener('wheel', e => { if (e.ctrlKey) { e.preventDefault(); setZoom(zoom - e.deltaY * .01); } }, { passive: false });
+    let pinch = null; st.addEventListener('touchmove', e => { if (e.touches.length !== 2) return; e.preventDefault(); const dd = Math.hypot(e.touches[0].clientX - e.touches[1].clientX, e.touches[0].clientY - e.touches[1].clientY); if (pinch) setZoom(zoom * dd / pinch); pinch = dd; }, { passive: false });
+    st.addEventListener('touchend', () => { pinch = null; });
+    m.el.addEventListener('click', e => {
+      const z = e.target.closest('[data-z]'); if (z) setZoom(zoom + +z.dataset.z * .15);
+      if (e.target.closest('[data-dl]')) repPdfKaydet(B);
+      if (e.target.closest('[data-print]')) printHTML(B.icerik(), pageCss('A4', B.yatay ? 'landscape' : 'portrait'));
+    });
+  } });
+}
+async function repPdfKaydet(B) {
+  const ad = safeFileName(`${B.ad} ${todayISO()}`).replace(/[.\s]+$/, '') + '.pdf', d = desktop();
+  if (d) {   /* Windows programı: Chrome motoruyla gerçek PDF (sipariş PDF'i ile aynı yol) */
+    const cssFoot = +((navigator.userAgent.match(/Chrome\/(\d+)/) || [])[1] || 0) >= 131;
+    const clear = preparePrint(B.icerik(), pageCss('A4', B.yatay ? 'landscape' : 'portrait', 'Sayfa', cssFoot));
+    try {
+      const r = await d.savePdf({ fileName: ad, pageSize: 'A4', landscape: B.yatay, ask: true, reveal: false, footer: cssFoot ? null : { left: repFirma(), page: 'Sayfa' } });
+      if (r?.canceled) return;
+      if (r && r.ok) toast('PDF kaydedildi', 'ok', 4000); else throw new Error(r?.error || 'kaydedilemedi');
+    } catch (e) { toast('PDF oluşturulamadı: ' + (e.message || e), 'err'); } finally { clear(); }
+    return;
+  }
+  let handle = null;
+  if (window.showSaveFilePicker) {
+    try { handle = await window.showSaveFilePicker({ suggestedName: ad, types: [{ description: 'PDF', accept: { 'application/pdf': ['.pdf'] } }] }); }
+    catch (e) { if (e && e.name === 'AbortError') return; handle = null; }
+  }
+  try {
+    await tkEnsurePdfmake();
+    const W = B.yatay ? 842 : 595, firma = repFirma();
+    const dd = { info: { title: B.baslik, author: S.firma.ad || 'PRONTO', creator: 'PRONTO', producer: 'PRONTO' }, pageSize: 'A4', pageOrientation: B.yatay ? 'landscape' : 'portrait', pageMargins: [34, 34, 34, 50],
+      defaultStyle: { font: 'Roboto', fontSize: 8, color: '#1a1d24', lineHeight: 1.2 },
+      footer: (cur, total) => ({ margin: [34, 14, 34, 0], stack: [{ canvas: [{ type: 'line', x1: 0, y1: 0, x2: W - 68, y2: 0, lineWidth: 0.6, lineColor: '#d5d8dd' }] }, { margin: [0, 5, 0, 0], columns: [{ text: firma, fontSize: 7, color: '#4a4f5a' }, { width: 'auto', text: `Sayfa ${cur} / ${total}`, fontSize: 7, color: '#4a4f5a' }] }] }),
+      content: B.pm() };
+    const blob = await new Promise((ok, no) => { try { window.pdfMake.createPdf(dd).getBlob(b => ok(b)); } catch (e) { no(e); } });
+    if (handle) { const w = await handle.createWritable(); await w.write(blob); await w.close(); toast('PDF kaydedildi', 'ok', 4000); }
+    else { downloadBlob(blob, ad); toast('PDF indirildi', 'ok', 4000); }
+  } catch (e) { toast('PDF oluşturulamadı: ' + (e.message || e), 'err'); }
 }
 function alacakTablo() {   /* genel dışa aktarma yolu için düz tablo */
   const V = alacakVeri();

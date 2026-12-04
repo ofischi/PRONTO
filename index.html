@@ -5394,7 +5394,7 @@ async function alacakXls() {
   } catch { downloadBlob(new Blob(['﻿' + det.map(r => r.map(v => `"${String(v).replace(/"/g, '""')}"`).join(';')).join('\r\n')], { type: 'text/csv;charset=utf-8' }), name + '.csv'); toast('Excel uyumlu CSV indirildi'); }
 }
 /* ---------- Rapor ön izleme penceresi (bütün rapor sekmeleri) ----------
-   Sayfa birebir gösterilir. PDF: Windows programında gerçek PDF (kaydedilecek yer sorulur), tarayıcı/telefonda pdfmake ile indirilir. Yazdır: yazıcı penceresi. */
+   Sayfa birebir gösterilir. Paylaş: repPaylas. PDF: Windows programında gerçek PDF (kaydedilecek yer sorulur), tarayıcı/telefonda pdfmake ile indirilir. Yazdır: yazıcı penceresi. */
 const repFirma = () => [S.firma.ad, S.firma.tel, S.firma.adres, S.firma.eposta].filter(Boolean).join('  |  ');
 function repBelge() {
   if (RQ.tab === 'alacak') {
@@ -5417,7 +5417,7 @@ function repOnizle() {
     const box = $('.mdl', m.el); box.classList.add('lg');
     mount(box, html`<div class="pdf-h"><div class="meta"><div style="min-width:0"><div class="b">${B.baslik}</div><div class="muted sm" style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${B.alt}</div></div></div>
       <button class="btn icon sm" data-z="-1" aria-label="Uzaklaştır">${I('zout')}</button><button class="btn icon sm" data-z="1" aria-label="Yakınlaştır">${I('zin')}</button>
-      <button class="btn sm" data-dl title="PDF olarak kaydet">${I('pdf')}<span class="bl"> PDF</span></button><button class="btn sm" data-print title="Yazdır">${I('print')}<span class="bl"> Yazdır</span></button>
+      <button class="btn sm" data-dl title="PDF olarak kaydet">${I('pdf')}<span class="bl"> PDF</span></button><button class="btn sm" data-print title="Yazdır">${I('print')}<span class="bl"> Yazdır</span></button><button class="btn sm primary" data-share title="Paylaş (WhatsApp, e-posta)">${I('share')}<span class="bl"> Paylaş</span></button>
       <button class="btn ghost icon sm" data-x aria-label="Kapat">${I('x')}</button></div>
       <div class="pdf-stage" data-stage><div class="pdf-zoom" data-zoom><div class="rp-sayfa ${B.yatay ? 'yatay' : ''}">${B.icerik()}<div class="rp-alt">${repFirma()}</div></div></div></div>`);
     const apply = () => { const z = m.$('[data-zoom]'), d = m.$('.rp-sayfa'); if (!d) return; d.style.transform = `scale(${zoom})`; z.style.width = (d.offsetWidth * zoom) + 'px'; z.style.height = (d.offsetHeight * zoom) + 'px'; };
@@ -5430,20 +5430,34 @@ function repOnizle() {
     m.el.addEventListener('click', e => {
       const z = e.target.closest('[data-z]'); if (z) setZoom(zoom + +z.dataset.z * .15);
       if (e.target.closest('[data-dl]')) repPdfKaydet(B);
+      if (e.target.closest('[data-share]')) repPaylas(B);
       if (e.target.closest('[data-print]')) printHTML(B.icerik(), pageCss('A4', B.yatay ? 'landscape' : 'portrait'));
     });
   } });
 }
+const repDosyaAd = B => safeFileName(`${B.ad} ${todayISO()}`).replace(/[.\s]+$/, '') + '.pdf';
+/* Windows programı: Chrome motoruyla gerçek PDF dosyası (sipariş PDF'i ile aynı yol) */
+async function repPdfDosya(B, { ask = true, reveal = false } = {}) {
+  const d = desktop(), cssFoot = +((navigator.userAgent.match(/Chrome\/(\d+)/) || [])[1] || 0) >= 131;
+  const clear = preparePrint(B.icerik(), pageCss('A4', B.yatay ? 'landscape' : 'portrait', 'Sayfa', cssFoot));
+  try { return await d.savePdf({ fileName: repDosyaAd(B), pageSize: 'A4', landscape: B.yatay, ask, reveal, footer: cssFoot ? null : { left: repFirma(), page: 'Sayfa' } }); }
+  finally { clear(); }
+}
+/* tarayıcı / telefon: pdfmake */
+async function repPdfBlob(B) {
+  await tkEnsurePdfmake();
+  const W = B.yatay ? 842 : 595, firma = repFirma();
+  const dd = { info: { title: B.baslik, author: S.firma.ad || 'PRONTO', creator: 'PRONTO', producer: 'PRONTO' }, pageSize: 'A4', pageOrientation: B.yatay ? 'landscape' : 'portrait', pageMargins: [34, 34, 34, 50],
+    defaultStyle: { font: 'Roboto', fontSize: 8, color: '#1a1d24', lineHeight: 1.2 },
+    footer: (cur, total) => ({ margin: [34, 14, 34, 0], stack: [{ canvas: [{ type: 'line', x1: 0, y1: 0, x2: W - 68, y2: 0, lineWidth: 0.6, lineColor: '#d5d8dd' }] }, { margin: [0, 5, 0, 0], columns: [{ text: firma, fontSize: 7, color: '#4a4f5a' }, { width: 'auto', text: `Sayfa ${cur} / ${total}`, fontSize: 7, color: '#4a4f5a' }] }] }),
+    content: B.pm() };
+  return new Promise((ok, no) => { try { window.pdfMake.createPdf(dd).getBlob(b => ok(b)); } catch (e) { no(e); } });
+}
 async function repPdfKaydet(B) {
-  const ad = safeFileName(`${B.ad} ${todayISO()}`).replace(/[.\s]+$/, '') + '.pdf', d = desktop();
-  if (d) {   /* Windows programı: Chrome motoruyla gerçek PDF (sipariş PDF'i ile aynı yol) */
-    const cssFoot = +((navigator.userAgent.match(/Chrome\/(\d+)/) || [])[1] || 0) >= 131;
-    const clear = preparePrint(B.icerik(), pageCss('A4', B.yatay ? 'landscape' : 'portrait', 'Sayfa', cssFoot));
-    try {
-      const r = await d.savePdf({ fileName: ad, pageSize: 'A4', landscape: B.yatay, ask: true, reveal: false, footer: cssFoot ? null : { left: repFirma(), page: 'Sayfa' } });
-      if (r?.canceled) return;
-      if (r && r.ok) toast('PDF kaydedildi', 'ok', 4000); else throw new Error(r?.error || 'kaydedilemedi');
-    } catch (e) { toast('PDF oluşturulamadı: ' + (e.message || e), 'err'); } finally { clear(); }
+  const ad = repDosyaAd(B);
+  if (desktop()) {
+    try { const r = await repPdfDosya(B, { ask: true }); if (r?.canceled) return; if (r && r.ok) toast('PDF kaydedildi', 'ok', 4000); else throw new Error(r?.error || 'kaydedilemedi'); }
+    catch (e) { toast('PDF oluşturulamadı: ' + (e.message || e), 'err'); }
     return;
   }
   let handle = null;
@@ -5452,16 +5466,46 @@ async function repPdfKaydet(B) {
     catch (e) { if (e && e.name === 'AbortError') return; handle = null; }
   }
   try {
-    await tkEnsurePdfmake();
-    const W = B.yatay ? 842 : 595, firma = repFirma();
-    const dd = { info: { title: B.baslik, author: S.firma.ad || 'PRONTO', creator: 'PRONTO', producer: 'PRONTO' }, pageSize: 'A4', pageOrientation: B.yatay ? 'landscape' : 'portrait', pageMargins: [34, 34, 34, 50],
-      defaultStyle: { font: 'Roboto', fontSize: 8, color: '#1a1d24', lineHeight: 1.2 },
-      footer: (cur, total) => ({ margin: [34, 14, 34, 0], stack: [{ canvas: [{ type: 'line', x1: 0, y1: 0, x2: W - 68, y2: 0, lineWidth: 0.6, lineColor: '#d5d8dd' }] }, { margin: [0, 5, 0, 0], columns: [{ text: firma, fontSize: 7, color: '#4a4f5a' }, { width: 'auto', text: `Sayfa ${cur} / ${total}`, fontSize: 7, color: '#4a4f5a' }] }] }),
-      content: B.pm() };
-    const blob = await new Promise((ok, no) => { try { window.pdfMake.createPdf(dd).getBlob(b => ok(b)); } catch (e) { no(e); } });
+    const blob = await repPdfBlob(B);
     if (handle) { const w = await handle.createWritable(); await w.write(blob); await w.close(); toast('PDF kaydedildi', 'ok', 4000); }
     else { downloadBlob(blob, ad); toast('PDF indirildi', 'ok', 4000); }
   } catch (e) { toast('PDF oluşturulamadı: ' + (e.message || e), 'err'); }
+}
+/* Paylaş: Windows programında WhatsApp / e-posta / klasör (PDF panoya kopyalanır); tarayıcı ve telefonda cihazın paylaşım menüsü */
+async function repPaylas(B) {
+  const d = desktop(), konu = `${B.baslik} — ${S.firma.ad || 'PRONTO'} — ${fmtDate(todayISO())}`;
+  if (!d) {
+    if (!navigator.share) return toast('Bu tarayıcı paylaşmayı desteklemiyor. PDF düğmesiyle kaydedip gönderebilirsiniz.', 'err', 6000);
+    try {
+      const file = new File([await repPdfBlob(B)], repDosyaAd(B), { type: 'application/pdf' });
+      if (navigator.canShare && !navigator.canShare({ files: [file] })) return toast('Bu cihaz PDF paylaşmayı desteklemiyor. PDF düğmesiyle kaydedip gönderebilirsiniz.', 'err', 6000);
+      await navigator.share({ title: konu, files: [file] });
+    } catch (e) { if (!e || e.name !== 'AbortError') toast('Paylaşılamadı: ' + (e.message || e), 'err'); }
+    return;
+  }
+  const canCopy = typeof d.copyFile === 'function' && typeof d.openWhatsApp === 'function';
+  modal({ title: `${B.baslik} — Paylaş`, size: 'sm', body: html`
+    <p class="muted sm" style="margin-top:0">${canCopy ? html`PDF hazırlanıp <b>panoya kopyalanır</b>. Açılan sohbete <b>Ctrl+V</b> ile yapıştırıp gönderin.` : 'PDF hazırlanıp klasörde gösterilir; açılan sohbete sürükleyip bırakın.'}</p>
+    <div class="grid">
+      <button class="btn primary" data-sh="wa">${I('share')} WhatsApp ile PDF gönder</button>
+      <button class="btn" data-sh="mail">E-posta</button>
+      <button class="btn ghost" data-sh="file">PDF'i klasörde göster</button>
+    </div>`,
+    onMount: m => m.el.addEventListener('click', async e => {
+      const b = e.target.closest('[data-sh]'); if (!b) return;
+      const k = b.dataset.sh; $$('[data-sh]', m.el).forEach(x => x.disabled = true);
+      try {
+        const r = await repPdfDosya(B, { ask: false, reveal: k === 'file' || !canCopy });
+        if (!r || !r.ok) throw new Error(r?.error || 'PDF hazırlanamadı');
+        if (k === 'file') { toast('PDF klasörde gösterildi'); m.close(); return; }
+        const copied = canCopy && await d.copyFile(r.path);
+        if (k === 'wa') { if (canCopy) await d.openWhatsApp(''); else await d.openExternal('https://wa.me/'); }
+        if (k === 'mail') openOut(`mailto:?subject=${encodeURIComponent(konu)}`);
+        toast(copied ? (k === 'mail' ? 'PDF kopyalandı — e-postada Ctrl+V ile ekleyin.' : 'PDF kopyalandı — WhatsApp\'ta kişiyi seçip Ctrl+V ile yapıştırın.') : 'PDF klasörde gösterildi — açılan pencereye sürükleyin.', 'ok', 8000);
+        m.close();
+      } catch (er) { toast('Paylaşım yapılamadı: ' + (er.message || er), 'err'); }
+      finally { $$('[data-sh]', m.el).forEach(x => x.disabled = false); }
+    }) });
 }
 function alacakTablo() {   /* genel dışa aktarma yolu için düz tablo */
   const V = alacakVeri();
